@@ -42,12 +42,14 @@ public class MotionService extends LifecycleService {
 
  public static void channel(Context c) {
   NotificationManager nm=c.getSystemService(NotificationManager.class);
-  nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Kamera izleme",NotificationManager.IMPORTANCE_LOW));
+  if(nm!=null)nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Kamera izleme",NotificationManager.IMPORTANCE_LOW));
  }
  public static boolean visibleNotification(Context c) {
   channel(c);
   NotificationManager nm=c.getSystemService(NotificationManager.class);
-  return nm.areNotificationsEnabled() && nm.getNotificationChannel(CHANNEL).getImportance()!=NotificationManager.IMPORTANCE_NONE;
+  if(nm==null||!nm.areNotificationsEnabled())return false;
+  NotificationChannel ch=nm.getNotificationChannel(CHANNEL);
+  return ch!=null&&ch.getImportance()!=NotificationManager.IMPORTANCE_NONE;
  }
  private Notification notice(String message) {
   PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
@@ -72,6 +74,7 @@ public class MotionService extends LifecycleService {
    return;
   }
   countdownSeconds=0;
+  CrashDiagnostics.stage("CameraX hazırlanıyor");
   report("Kameralar hazırlanıyor");
   try {
    ListenableFuture<ProcessCameraProvider> future=ProcessCameraProvider.getInstance(MotionService.this);
@@ -89,6 +92,7 @@ public class MotionService extends LifecycleService {
  }};
  @Override public int onStartCommand(Intent intent,int flags,int startId) {
   super.onStartCommand(intent,flags,startId);
+  CrashDiagnostics.stage("Kamera servisi komutu");
   if(intent==null || STOP.equals(intent.getAction())){requestStop();return START_NOT_STICKY;}
   if(running)return START_NOT_STICKY;
   if(!visibleNotification(this)){stopSelf();return START_NOT_STICKY;}
@@ -140,11 +144,13 @@ public class MotionService extends LifecycleService {
   }else single("front".equals(mode),null);
  }
  private void single(boolean front,String message)throws Exception{
+  CrashDiagnostics.stage("Kamera analiz ve video akışları bağlanıyor");
   CameraSelector sel=front?CameraSelector.DEFAULT_FRONT_CAMERA:CameraSelector.DEFAULT_BACK_CAMERA;
   if(!provider.hasCamera(sel))throw new IllegalStateException("Kamera yok");
   Feed f=new Feed(front);
   try {provider.bindToLifecycle(this,sel,f.analysis,f.video);feeds.add(f);}
   catch(Exception e){f.release();throw e;}
+  CrashDiagnostics.stage("Kamera hareket analizi");
   report(message!=null?message:(front?"Ön kamera izleniyor":"Arka kamera izleniyor"));
  }
  private String currentStatus(){
@@ -214,6 +220,7 @@ public class MotionService extends LifecycleService {
    else if(action==MotionWindow.STOP)end();}catch(RuntimeException | AssertionError ex){Log.e("CepGuvenlik","Recording state failed",ex);fail("Kamera kayıt hatası");}
   }
   void begin(){
+   CrashDiagnostics.stage("MP4 kaydı başlatılıyor");
    try{
     String date=new SimpleDateFormat("dd, MM, yyyy HH-mm",Locale.ROOT).format(new Date());
     String name="Cam Kayıt-"+date+".mp4";
@@ -231,11 +238,13 @@ public class MotionService extends LifecycleService {
       .start(ContextCompat.getMainExecutor(MotionService.this),event->{
        if(event instanceof VideoRecordEvent.Finalize){try{finish(saved,(VideoRecordEvent.Finalize)event);}catch(RuntimeException | AssertionError ex){Log.e("CepGuvenlik","Recording finalization failed",ex);fail("Kayıt tamamlanamadı");}}
       });
+    CrashDiagnostics.stage("MP4 kaydı devam ediyor");
     report(currentStatus());
    }catch(Exception | AssertionError e){Log.e("CepGuvenlik","Recording start failed",e);cleanup(false,output);retryAfter=SystemClock.elapsedRealtime()+5000;report("Kayıt başlatılamadı • "+(front?"ÖnCam":"ArkaCam"));}
   }
   void end(){if(recording!=null&&!finalizing){finalizing=true;try{recording.stop();}catch(RuntimeException | AssertionError ex){Log.e("CepGuvenlik","Recording stop failed",ex);cleanup(false,output);revision++;}}}
   void finish(Uri saved,VideoRecordEvent.Finalize event){
+   CrashDiagnostics.stage("MP4 kaydı tamamlanıyor");
    int error=event.getError();
    boolean valid=event.getRecordingStats().getRecordedDurationNanos()>0 && (!event.hasError()||error==VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE||error==VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE);
    cleanup(valid,saved);
@@ -255,6 +264,7 @@ public class MotionService extends LifecycleService {
   void release(){try{analysis.clearAnalyzer();}catch(RuntimeException ex){Log.w("CepGuvenlik","Analyzer release failed",ex);}finally{worker.shutdown();}}
  }
  private void requestStop(){
+  CrashDiagnostics.stage("Kamera servisi durduruluyor");
   if(stopping)return;
   stopping=true;countdownSeconds=0;main.removeCallbacks(countdown);main.removeCallbacks(guard);
   for(Feed f:feeds)f.end();

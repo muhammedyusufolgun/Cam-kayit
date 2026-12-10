@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
  private Button button(String text,int color){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextColor(color==RED?Color.WHITE:Color.BLACK);b.setBackground(shape(color,12));return b;}
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
+  CrashDiagnostics.stage("Ana ekran açılıyor");
   getWindow().setStatusBarColor(Color.WHITE);getWindow().setNavigationBarColor(Color.WHITE);
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
   LinearLayout screen=vertical();screen.setBackgroundColor(Color.WHITE);
@@ -128,6 +129,13 @@ public class MainActivity extends Activity {
   if(Build.VERSION.SDK_INT<30||closed||isFinishing())return;
   try{
    android.content.SharedPreferences prefs=getSharedPreferences("diagnostics",MODE_PRIVATE);
+   long fullTime=prefs.getLong("fullCrashTime",0);
+   String full=prefs.getString("fullCrash","");
+   if(fullTime>prefs.getLong("seenFullCrash",0)&&!full.isEmpty()){
+    prefs.edit().putLong("seenFullCrash",fullTime).putLong("seenCrash",Math.max(fullTime+5000,prefs.getLong("seenCrash",0))).apply();
+    showCrashDialog("Ayrıntılı Java hata raporu",full);
+    return;
+   }
    long seen=prefs.getLong("seenCrash",0);
    ActivityManager am=getSystemService(ActivityManager.class);
    if(am==null)return;
@@ -137,14 +145,17 @@ public class MainActivity extends Activity {
     String kind=reason==ApplicationExitInfo.REASON_CRASH?"Java çökmesi":reason==ApplicationExitInfo.REASON_CRASH_NATIVE?"Native çökme":"Yanıt vermeme (ANR)";
     String report="Cep Guvenlik • "+kind+"\nAndroid API: "+Build.VERSION.SDK_INT+"\nCihaz: "+Build.MANUFACTURER+" "+Build.MODEL+"\nKod: "+reason+" / "+info.getStatus()+"\n"+String.valueOf(info.getDescription());
     prefs.edit().putLong("seenCrash",info.getTimestamp()).apply();
-    new AlertDialog.Builder(this).setTitle("Önceki kapanma bilgisi").setMessage(report)
-      .setNegativeButton("Kapat",null).setPositiveButton("Hata bilgisini kopyala",(d,w)->{
-       android.content.ClipboardManager cb=getSystemService(android.content.ClipboardManager.class);
-       if(cb!=null)cb.setPrimaryClip(ClipData.newPlainText("Cep Guvenlik hata bilgisi",report));
-      }).show();
+    showCrashDialog("Önceki kapanma bilgisi (sistem özeti)",report+"\nOlay: "+new java.util.Date(info.getTimestamp())+"\nBu eski sistem kaydı ayrıntılı Java izini içermeyebilir.");
     break;
    }
   }catch(RuntimeException ex){Log.w("CepGuvenlik","Exit diagnostics unavailable",ex);}
+ }
+ private void showCrashDialog(String title,String report){
+  new AlertDialog.Builder(this).setTitle(title).setMessage(report)
+   .setNegativeButton("Kapat",null).setPositiveButton("Hata bilgisini kopyala",(dialog,which)->{
+    android.content.ClipboardManager cb=getSystemService(android.content.ClipboardManager.class);
+    if(cb!=null)cb.setPrimaryClip(ClipData.newPlainText("Cep Guvenlik hata bilgisi",report));
+   }).show();
  }
  private void cancelArchiveHold(){headerPressed=false;handler.removeCallbacks(archiveHold);if(archiveHeader!=null)archiveHeader.setPressed(false);}
  private void askStart(){
@@ -164,6 +175,7 @@ public class MainActivity extends Activity {
   if(request==11){for(int g:result)if(g!=PackageManager.PERMISSION_GRANTED){toast("Kamera ve görünür bildirim izni gereklidir.");return;}if(result.length>0)begin();}
  }
  private void begin(){
+  CrashDiagnostics.stage("Kamera başlatma isteği");
   if(!MotionService.visibleNotification(this)){toast("Kamera izleme bildirimini ayarlardan açın.");return;}
   if(deleting){toast("Silme işlemi tamamlanmadı.");return;}
   Intent i=new Intent(this,MotionService.class).putExtra("mode","front");
@@ -214,6 +226,7 @@ public class MainActivity extends Activity {
   });
  }
  private void renderClips(ArrayList<Clip> clips){
+  if(!MotionService.running)CrashDiagnostics.stage("Kayıt listesi görüntüleniyor");
   StringBuilder key=new StringBuilder();
   for(Clip c:clips)key.append(c.uri).append(':').append(c.name).append(';');
   if(key.toString().equals(listKey)&&records.getChildCount()>0)return;

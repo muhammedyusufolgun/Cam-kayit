@@ -44,6 +44,7 @@ public class PlayerActivity extends Activity {
  }
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
+  CrashDiagnostics.stage("Video oynatma ekranı açılıyor");
   if(getIntent().getData()==null){finish();return;}
   if(MotionService.running){Toast.makeText(this,"Video oynatmadan önce kamera izlemeyi durdurun.",Toast.LENGTH_LONG).show();finish();return;}
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -104,13 +105,14 @@ public class PlayerActivity extends Activity {
  private void initialize(){
   if(player!=null||failed||isFinishing()||video==null)return;
   try{
+   CrashDiagnostics.stage("Media3 oynatıcı hazırlanıyor");
    player=new ExoPlayer.Builder(this).build();
    player.addListener(new Player.Listener(){
     @Override public void onPlayerError(PlaybackException error){playbackFailed("Video açılamadı: "+error.getErrorCodeName(),error);}
    });
    video.setPlayer(player);
    player.setMediaItem(MediaItem.fromUri(getIntent().getData()));
-   player.seekTo(position);player.setPlayWhenReady(play);player.prepare();
+   player.seekTo(position);player.setPlayWhenReady(play);player.prepare();CrashDiagnostics.stage("Video oynatılıyor");
   }catch(RuntimeException | LinkageError ex){playbackFailed("Video oynatıcı başlatılamadı",ex);}
  }
  private void updateControls(){
