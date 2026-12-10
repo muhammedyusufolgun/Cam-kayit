@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
  private LinearLayout archiveHeader;
  private boolean headerPressed=false;
  private final Runnable archiveHold=()->{
-  if(!headerPressed||closed||isFinishing())return;
+  if(!headerPressed||this.closed||isFinishing())return;
   headerPressed=false;
   archiveHeader.setPressed(false);
   archiveHeader.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
   archiveHeader=vertical();archiveHeader.setGravity(Gravity.CENTER);archiveHeader.setBackgroundColor(Color.BLACK);
   TextView header=label("Cep Güvenlik Kaydı",20,Color.WHITE,true);header.setGravity(Gravity.CENTER);
   archiveHeader.addView(header,new LinearLayout.LayoutParams(-1,dp(29)));
-  TextView management=label("Kayıt yönetimi · 3 sn basılı tutun",11,0xffdddddd,false);management.setGravity(Gravity.CENTER);
+  TextView management=label("Kayıt yönetimi",11,0xffdddddd,false);management.setGravity(Gravity.CENTER);
   archiveHeader.addView(management,new LinearLayout.LayoutParams(-1,dp(19)));
   archiveHeader.setContentDescription("Cep Güvenlik Kaydı. Tüm kayıtları yönetmek için üç saniye basılı tutun.");
   archiveHeader.setFocusable(true);

@@ -22,3 +22,5 @@ JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug`. Debug APK test 
 - v1.7: Arşiv sorgusu ve MP4 süre/kapak okuma işlemleri kullanıcı arayüzü iş parçacığından ayrıldı; bozuk veya erişilemeyen videolarda varsayılan simge ve --:-- gösterilir. Ekran kapanırken bekleyen arşiv görevleri temizlenir. Kamera/izleme davranışı değiştirilmedi.
 
 - v1.8: Üç nokta menüsü kaldırıldı. Başlıkta görünür kayıt yönetimi açıklaması ile 3 saniyelik basılı tutma, kısa dokunsal uyarı ve iki onaylı toplu silme eklendi. Erken bırakma veya ekran değişimi işlemi iptal eder; izleme açıkken silme yapılamaz.
+
+- v1.9: Başlıkta yalnızca Kayıt yönetimi ibaresi görünür. Üç saniyelik basılı tutma ve iki onay korunur. v1.8 derlemesindeki Java alan başlatma sırası hatası giderildi.
