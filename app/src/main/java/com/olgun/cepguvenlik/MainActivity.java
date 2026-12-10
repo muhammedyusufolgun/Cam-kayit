@@ -132,12 +132,9 @@ public class MainActivity extends Activity {
    String title=clip.name.replaceFirst("(--[0-9]{2})[-_]([0-9]{2})[-_]([0-9]{2})(?=\\.mp4|[ (])","$1:$2:$3");
    TextView t=label(title,14,Color.BLACK,true);row.addView(t,new LinearLayout.LayoutParams(0,-2,1));
    row.setOnClickListener(v->startActivity(new Intent(this,PlayerActivity.class).setData(clip.uri)));
-   row.setOnLongClickListener(v->{vibrate();menu(clip);return true;});
+   row.setOnLongClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);menu(clip);return true;});
    records.addView(row,new LinearLayout.LayoutParams(-1,-2));View line=new View(this);line.setBackgroundColor(0xffe5e7eb);records.addView(line,new LinearLayout.LayoutParams(-1,1));
   }
- }
- private void vibrate(){
-  Vibrator v=(Vibrator)getSystemService(VIBRATOR_SERVICE);if(v!=null&&v.hasVibrator())v.vibrate(VibrationEffect.createOneShot(2000,VibrationEffect.DEFAULT_AMPLITUDE));
  }
  private void menu(Clip clip){
   LinearLayout row=new LinearLayout(this);row.setPadding(dp(16),dp(16),dp(16),dp(16));row.setGravity(Gravity.CENTER);
