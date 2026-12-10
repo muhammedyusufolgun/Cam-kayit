@@ -7,7 +7,7 @@ Android 10+; Kotlin gerektirmeyen Java/CameraX uygulaması. Uygulama adı **Cep 
 - Android kamera göstergesi ve durdurulabilir izleme bildirimi korunur. İzlemeyi sonlandırmak için uygulama ya da bildirimde Durdur seçeneğini kullanın.
 - Her kamera ayrı hareket analizi yapar. Yaklaşık iki saniye hareket görülmediğinde o kameranın kaydı durur; yeni hareket yeni kayıt açar. Mikrofon kullanılmaz, internet izni yoktur.
 - Çift kamera yalnızca CameraX ve cihaz donanımı birlikte destekliyorsa çalışır; bağlama reddedilirse arka kamera kullanılır ve durum gösterilir. Ön kamera tek başına seçilebilir. Ekran kilitliyken/kapalıyken çalışma ve çift kayıt gerçek cihazda ayrıca sınanmalıdır.
-- Videolar Download/Cep Guvenlik altında MP4 olarak kaydedilir; aynı gün aynı isim tekrar ettiğinde Android benzersiz isim ekleyebilir.
+- Videolar Download/Cep Guvenlik altında MP4 olarak kaydedilir; uygulama listesinde örneğin `ÖnCam--Kayıt-10.12.2026--20:15:10.mp4` ve `ArkaCam--Kayıt-10.12.2026--20:15:10.mp4` görünür. Android ortak depolama ve Windows uyumluluğu için fiziksel dosya adındaki saat ayraçları `-` olur. Çakışma halinde MediaStore benzersiz ek ad üretebilir. Başlatıcı etiketi Guvenlik, ikon beyaz zeminli kamera merceğidir.
 - Uygulamada en yeni kayıt ilk sıradadır. Uzun basınca iki saniye titreşim, Paylaş/Sil seçenekleri, silmede iki onay. Kaydet ile başka konuma kopyalanabilir.
 - Canlı önizleme, ek kamera akışı tüketmemek için analiz görüntüsünden gri tonlu hazırlanır. Kayıt renkli videodur.
 - Video oynatıcı ekran dönüşüne uyum sağlar; orijinal en-boy oranı korunur. Algılama basit görüntü değişimi analizidir, insan tanıma değildir; ortam ışığı, telefon hareketi ve kamera kısıtları yanlış algılamaya neden olabilir.

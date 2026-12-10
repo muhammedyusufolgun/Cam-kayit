@@ -189,10 +189,11 @@ public class MotionService extends LifecycleService {
   }
   void begin(){
    try{
-    String date=new SimpleDateFormat("dd, MM, yyyy",Locale.ROOT).format(new Date());
-    String name=(front?"ÖnCam":"ArkaCam")+" Kayıt-"+date+".mp4";
+    String date=new SimpleDateFormat("dd.MM.yyyy--HH:mm:ss",Locale.ROOT).format(new Date());
+    String name=(front?"ÖnCam":"ArkaCam")+"--Kayıt-"+date+".mp4";
     ContentValues v=new ContentValues();
-    v.put(MediaStore.MediaColumns.DISPLAY_NAME,name);v.put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4");
+    // Shared storage sanitizes colons on many devices; keep a portable disk name.
+    v.put(MediaStore.MediaColumns.DISPLAY_NAME,name.replace(':','-'));v.put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4");
     v.put(MediaStore.MediaColumns.RELATIVE_PATH,PATH);v.put(MediaStore.MediaColumns.IS_PENDING,1);
     output=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
     if(output==null)throw new IllegalStateException("Dosya oluşturulamadı");

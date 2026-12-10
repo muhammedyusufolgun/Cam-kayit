@@ -6,9 +6,9 @@
  <uses-permission android:name="android.permission.VIBRATE"/>
  <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <uses-feature android:name="android.hardware.camera.any" android:required="true"/>
- <application android:label="Cep Guvenlik" android:icon="@android:drawable/ic_menu_camera" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+ <application android:label="Cep Guvenlik" android:icon="@drawable/ic_guvenlik" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
   <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
-  <activity android:name=".MainActivity" android:exported="true">
+  <activity android:name=".MainActivity" android:label="Guvenlik" android:exported="true">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
   <service android:name=".MotionService" android:exported="false" android:foregroundServiceType="camera"/>

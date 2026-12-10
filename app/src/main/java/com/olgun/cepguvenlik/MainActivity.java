@@ -113,7 +113,7 @@ public class MainActivity extends Activity {
       "relative_path=? AND mime_type=? AND is_pending=0",new String[]{MotionService.PATH,"video/mp4"},"date_added DESC, _id DESC")){
    if(c!=null)while(c.moveToNext()){
     long id=c.getLong(0);String name=c.getString(1);
-    if(name!=null&&(name.startsWith("ÖnCam Kayıt-")||name.startsWith("ArkaCam Kayıt-"))){
+    if(name!=null&&(name.startsWith("ÖnCam Kayıt-")||name.startsWith("ArkaCam Kayıt-")||name.startsWith("ÖnCam--Kayıt-")||name.startsWith("ArkaCam--Kayıt-"))){
      clips.add(new Clip(ContentUris.withAppendedId(collection,id),name));key.append(id).append(':').append(name).append(';');
     }
    }
@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
    ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);thumb.setImageResource(android.R.drawable.ic_media_play);
    try{Bitmap b=getContentResolver().loadThumbnail(clip.uri,new Size(16,16),null);thumb.setImageBitmap(b);}catch(Exception ignored){}
    LinearLayout.LayoutParams ti=new LinearLayout.LayoutParams(16,16);ti.rightMargin=dp(9);row.addView(thumb,ti);
-   String title=clip.name.endsWith(".mp4")?clip.name.substring(0,clip.name.length()-4):clip.name;
+   String title=clip.name.replaceFirst("(--[0-9]{2})[-_]([0-9]{2})[-_]([0-9]{2})(?=\\.mp4|[ (])","$1:$2:$3");
    TextView t=label(title,14,Color.BLACK,true);row.addView(t,new LinearLayout.LayoutParams(0,-2,1));
    row.setOnClickListener(v->startActivity(new Intent(this,PlayerActivity.class).setData(clip.uri)));
    row.setOnLongClickListener(v->{vibrate();menu(clip);return true;});
