@@ -28,6 +28,8 @@ public class MainActivity extends Activity {
  private LinearLayout records;
  private TextView status;
  private Button toggle,driveButton;
+ private String pendingDriveAddress;
+ private boolean createDriveFolder;
  private LinearLayout archiveHeader;
  private boolean headerPressed=false;
  private final Runnable archiveHold=()->{
@@ -178,7 +180,7 @@ public class MainActivity extends Activity {
  private void cancelArchiveHold(){headerPressed=false;handler.removeCallbacks(archiveHold);if(archiveHeader!=null)archiveHeader.setPressed(false);}
  private void askStart(){
   new AlertDialog.Builder(this).setTitle("Kamera izlemeyi başlat")
-   .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi sürekli analiz eder, hareket olduğunda sessiz MP4 dosyası kaydeder. Ana ekrana dönseniz bile görünür bildirimle devam eder. Yalnızca izinli alanlarda kullanın.")
+   .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi sürekli analiz eder, hareket olduğunda sessiz MP4 dosyası kaydeder. Ana ekrana dönseniz bile görünür bildirimle devam eder. Yalnızca izinli alanlarda kullanın."+(DriveBackup.enabled(this)?"\n\nDrive otomatik yedekleme AÇIK: yeni videolar yetkilendirdiğiniz klasöre aktarılır.":"\n\nDrive otomatik yedekleme kapalı."))
    .setNegativeButton("İptal",null).setPositiveButton("Başlat",(d,w)->permissions()).show();
  }
  private void permissions(){
@@ -202,7 +204,7 @@ public class MainActivity extends Activity {
  private void updateStatus(){
   boolean running=MotionService.running;int remaining=MotionService.countdownSeconds;
   toggle.setText(remaining>0?"İptal ("+remaining+" sn)":running?"İzlemeyi durdur":"İzlemeyi başlat");toggle.setEnabled(!deleting);
-  status.setText("Ön kamera • "+MotionService.status);
+  status.setText("Ön kamera • "+MotionService.status);refreshDriveLabel();
  }
  @Override protected void onResume(){super.onResume();uiVisible=false;refresh();handler.removeCallbacks(poll);handler.post(poll);}
  @Override protected void onPause(){cancelArchiveHold();uiVisible=false;handler.removeCallbacks(poll);super.onPause();}
@@ -318,7 +320,7 @@ public class MainActivity extends Activity {
   share.setOnClickListener(v->{dialog.dismiss();shareOptions(clip);});delete.setOnClickListener(v->{dialog.dismiss();confirmDelete(clip);});dialog.show();
  }
  private String driveAddress(){return getSharedPreferences("drive_settings",MODE_PRIVATE).getString("folder","");}
- private void refreshDriveLabel(){if(driveButton!=null)driveButton.setText(driveAddress().isEmpty()?"Drive • Klasör ayarla":"Drive • Manuel aktarım");}
+ private void refreshDriveLabel(){if(driveButton!=null)driveButton.setText(DriveBackup.enabled(this)?"Drive • Otomatik yedekleme AÇIK":"Drive • Otomatik yedekleme KAPALI");}
  private boolean validDriveFolder(String value){
   try{
    Uri u=Uri.parse(value);
@@ -330,35 +332,77 @@ public class MainActivity extends Activity {
   }catch(RuntimeException ex){return false;}
  }
  private void showDrive(){
-  if(MotionService.running||deleting){toast("Önce izlemeyi durdurun.");return;}
   String address=driveAddress();
   new AlertDialog.Builder(this).setTitle("Drive yedekleme")
-   .setMessage(address.isEmpty()?"Klasör adresi kayıtlı değil. Aktarım kapalı.":"Kayıtlı klasör: "+address+"\n\nAktarım yalnızca seçtiğiniz kayıt için Drive uygulamasında onayınızla gerçekleşir. Drive ekranında hedef klasörü seçin.")
+   .setMessage((DriveBackup.enabled(this)?"Otomatik yedekleme AÇIK":"Otomatik yedekleme KAPALI")+"\n"+DriveBackup.state(this)+"\nHesap: "+DriveBackup.prefs(this).getString("email","Yetkilendirilmedi")+"\nKlasör: "+(address.isEmpty()?"Ayarlanmadı":address)+"\n\nYalnızca yeni kayıtlar otomatik aktarılır. Yerel kayıtlar silinmez.")
    .setNegativeButton("Kapat",null)
-   .setNeutralButton("Adres düzenle",(dialog,which)->editDriveAddress())
-   .setPositiveButton(address.isEmpty()?"Adres ekle":"Kayıt seç",(dialog,which)->{if(driveAddress().isEmpty())editDriveAddress();else chooseDriveClip();})
-   .show();
+   .setNeutralButton("Ayarlar",(dialog,which)->editDriveAddress())
+   .setPositiveButton(DriveBackup.enabled(this)?"Yedeklemeyi durdur":"Yetkilendir ve aç",(dialog,which)->{
+    if(DriveBackup.enabled(this)){DriveBackup.disable(this);refreshDriveLabel();toast("Otomatik yedekleme kapatıldı.");}
+    else if(address.isEmpty())editDriveAddress();else authorizeDrive(address,false);
+   }).show();
  }
  private void editDriveAddress(){
+  if(MotionService.running||deleting){toast("Adres düzenlemek için izlemeyi durdurun.");return;}
   LinearLayout panel=vertical();panel.setPadding(dp(20),dp(8),dp(20),dp(8));
   EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
   input.setHint("https://drive.google.com/drive/folders/...");input.setText(driveAddress());panel.addView(input,new LinearLayout.LayoutParams(-1,-2));
-  TextView note=label("Bu adres hedef klasörünüzü hatırlamak içindir. Google hesabı ve yazma yetkisi Drive uygulamasında doğrulanır.",12,0xff64748b,false);panel.addView(note);
+  panel.addView(label("Adres değiştirilirse otomatik yedekleme kapanır. Drive yalnızca uygulamaya yetki verilmiş klasörlere yazabilir.",12,0xff64748b,false));
+  Button create=button("Drive'da yeni yedek klasörü oluştur",0xffe2e8f0);panel.addView(create);
   AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Drive klasör adresi").setView(panel)
-   .setNegativeButton("Vazgeç",null)
-   .setNeutralButton("Adresi sil",null)
-   .setPositiveButton("Kaydet",null).create();
+   .setNegativeButton("Vazgeç",null).setNeutralButton("Adresi sil",null).setPositiveButton("Kaydet",null).create();
+  create.setOnClickListener(v->{dialog.dismiss();authorizeDrive("",true);});
   dialog.setOnShowListener(ignored->{
    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
     String value=input.getText().toString().trim();
-    if(!validDriveFolder(value)){input.setError("Geçerli bir Google Drive klasör bağlantısı girin.");return;}
-    getSharedPreferences("drive_settings",MODE_PRIVATE).edit().putString("folder",value).apply();refreshDriveLabel();dialog.dismiss();toast("Drive adresi kaydedildi.");
+    if(DriveBackup.id(value).isEmpty()){input.setError("Geçerli Google Drive klasör bağlantısı girin.");return;}
+    DriveBackup.disable(this);DriveBackup.prefs(this).edit().putString("folder",value).commit();refreshDriveLabel();dialog.dismiss();toast("Adres kaydedildi. Yetkilendir ve aç seçeneğini kullanın.");
    });
    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
-    getSharedPreferences("drive_settings",MODE_PRIVATE).edit().remove("folder").apply();refreshDriveLabel();dialog.dismiss();toast("Drive adresi silindi. Aktarım kapalı.");
+    DriveBackup.disable(this);DriveBackup.prefs(this).edit().remove("folder").commit();refreshDriveLabel();dialog.dismiss();toast("Adres silindi. Aktarım kapalı.");
    });
+  });dialog.show();
+ }
+ private void authorizeDrive(String address,boolean create){
+  if(MotionService.running||deleting){toast("Önce izlemeyi durdurun.");return;}
+  if(!DriveBackup.visible(this)){toast("Drive yedekleme bildirimini açın.");return;}
+  new AlertDialog.Builder(this).setTitle("Otomatik Drive yedeklemeyi aç?")
+   .setMessage("Bundan sonra çekilecek videolar, seçtiğiniz Google hesabı ve klasöre otomatik yüklenir. Aktarım görünür bildirimle yapılır. Yalnızca izinli alanlarda kullanın. İstediğinizde ayarlardan kapatabilirsiniz.")
+   .setNegativeButton("Vazgeç",null).setPositiveButton("Google hesabını yetkilendir",(dialog,which)->{
+    pendingDriveAddress=address;createDriveFolder=create;
+    com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(DriveBackup.request())
+     .addOnSuccessListener(result->{
+      if(isFinishing()||isDestroyed())return;
+      if(result.hasResolution()){
+       try{startIntentSenderForResult(result.getPendingIntent().getIntentSender(),53,null,0,0,0);}
+       catch(Exception ex){toast("Google yetkilendirme ekranı açılamadı.");}
+      }else finishDriveAuthorization(result);
+     }).addOnFailureListener(ex->toast("Google yetkilendirme başarısız. OAuth uygulama kaydını kontrol edin."));
+   }).show();
+ }
+ private void finishDriveAuthorization(com.google.android.gms.auth.api.identity.AuthorizationResult result){
+  String token=result.getAccessToken(),address=pendingDriveAddress;boolean create=createDriveFolder;
+  pendingDriveAddress=null;
+  if(token==null||address==null){toast("Google yetkisi alınamadı.");return;}
+  listWorker.execute(()->{
+   try{
+    org.json.JSONObject user=DriveBackup.user(token);
+    String folderId=create?DriveBackup.createFolder(token):DriveBackup.id(address);
+    String name=DriveBackup.verifyFolder(token,folderId);
+    String confirmedAddress=create?"https://drive.google.com/drive/folders/"+folderId:address;
+    handler.post(()->{
+     if(closed||isFinishing()||MotionService.running||deleting||(!create&&!driveAddress().equals(address)))return;
+     new AlertDialog.Builder(this).setTitle("Yedekleme hedefini onayla")
+      .setMessage("Google hesabı: "+user.optString("emailAddress","Bilinmiyor")+"\nKlasör: "+name+"\n"+confirmedAddress+"\n\nYeni kamera kayıtları otomatik aktarılacak.")
+      .setNegativeButton("Vazgeç",null).setPositiveButton("Otomatik yedeklemeyi aç",(di,wh)->{
+       if(MotionService.running||deleting||!DriveBackup.visible(this)||(!create&&!driveAddress().equals(address)))return;
+       DriveBackup.disable(this);
+       DriveBackup.prefs(this).edit().putString("folder",confirmedAddress).putString("accountId",user.optString("permissionId")).putString("email",user.optString("emailAddress")).putString("generation",java.util.UUID.randomUUID().toString()).putBoolean("enabled",true).putString("status","Yeni kayıtlar bekleniyor").commit();
+       refreshDriveLabel();DriveBackup.notice(this,"Otomatik yedekleme açıldı",false);
+      }).show();
+    });
+   }catch(Exception ex){handler.post(()->{if(!closed)toast("Klasör yetkisi doğrulanamadı. Uygulama için yeni Drive klasörü oluşturmayı deneyin.");});}
   });
-  dialog.show();
  }
  private void chooseDriveClip(){
   if(driveAddress().isEmpty()||MotionService.running||deleting){toast("Klasör ayarlayın ve izlemeyi durdurun.");return;}
@@ -399,6 +443,7 @@ public class MainActivity extends Activity {
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
+  if(request==53){if(result==RESULT_OK&&data!=null)try{finishDriveAuthorization(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));}catch(Exception ex){toast("Google yetkisi alınamadı.");}else pendingDriveAddress=null;return;}
   if(request==21&&result==RESULT_OK&&data!=null&&data.getData()!=null&&exportUri!=null){
    Uri src=exportUri,dst=data.getData();exportUri=null;
    if(src.equals(dst)){toast("Aynı dosyanın üzerine yazılamaz.");return;}
