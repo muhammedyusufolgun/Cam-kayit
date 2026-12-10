@@ -18,3 +18,5 @@ JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug`. Debug APK test 
 - v1.5: Video oynatıcı başlık ve dosya adı, görünür sistem durum/gezinme çubukları, alt gezinme çubuğundan 24 dp boşluk ve oynatma/ilerleme kontrolleri içerir. Kayıt listesi gerçek MP4 süresini dakika:saniye biçiminde sağda gösterir (okunamayan süre --:--).
 
 - v1.6: Ana ekrandaki kırmızı toplu silme düğmesi kaldırıldı. İmza, kaydırılabilir içerikten bağımsız olarak ekran altında, sistem gezinme alanından 40 dp yukarıda sabitlendi.
+
+- v1.7: Arşiv sorgusu ve MP4 süre/kapak okuma işlemleri kullanıcı arayüzü iş parçacığından ayrıldı; bozuk veya erişilemeyen videolarda varsayılan simge ve --:-- gösterilir. Ekran kapanırken bekleyen arşiv görevleri temizlenir. Kamera/izleme davranışı değiştirilmedi.

@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 import android.os.*;
 import android.provider.MediaStore;
 import android.util.Size;
+import android.util.Log;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
@@ -32,12 +33,17 @@ public class MainActivity extends Activity {
  private Uri exportUri;
  private String listKey="";
  private long observed=-1;
+ private final ExecutorService listWorker=Executors.newSingleThreadExecutor();
  private final ExecutorService durationWorker=Executors.newSingleThreadExecutor();
  private final Map<Uri,String> durations=new HashMap<>();
+ private final android.util.LruCache<Uri,Bitmap> thumbnails=new android.util.LruCache<>(256);
+ private boolean loadingList=false,refreshPending=false,closed=false;
+ private int listGeneration=0;
  private final int BLUE=0xff90caf9, RED=0xffe53935;
  private final Runnable poll=new Runnable(){public void run(){
+  if(closed)return;
   updateStatus();if(observed!=MotionService.revision){observed=MotionService.revision;refresh();}
-  handler.postDelayed(this,300);
+  handler.postDelayed(this,500);
  }};
  private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private TextView label(String text,int size,int color,boolean bold){
@@ -142,19 +148,32 @@ public class MainActivity extends Activity {
   return clips;
  }
  private void refresh(){
-  ArrayList<Clip> clips;
-  try{clips=readClips();}catch(Exception e){toast("Kayıtlar okunamadı.");return;}
+  if(closed)return;
+  if(loadingList){refreshPending=true;return;}
+  loadingList=true;
+  listWorker.execute(()->{
+   ArrayList<Clip> result=null;
+   try{result=readClips();}catch(Exception ex){Log.w("CepGuvenlik","Archive query failed",ex);}
+   final ArrayList<Clip> clips=result;
+   handler.post(()->{
+    loadingList=false;
+    if(closed||isFinishing()||isDestroyed())return;
+    if(clips!=null)renderClips(clips);else toast("Kayıtlar okunamadı.");
+    if(refreshPending){refreshPending=false;refresh();}
+   });
+  });
+ }
+ private void renderClips(ArrayList<Clip> clips){
   StringBuilder key=new StringBuilder();
   for(Clip c:clips)key.append(c.uri).append(':').append(c.name).append(';');
   if(key.toString().equals(listKey)&&records.getChildCount()>0)return;
-  listKey=key.toString();records.removeAllViews();
+  listKey=key.toString();int generation=++listGeneration;records.removeAllViews();
   if(clips.isEmpty()){TextView t=label("Henüz kayıt yok.",14,0xff777777,false);t.setGravity(Gravity.CENTER);records.addView(t);return;}
   int number=1;
   for(Clip clip:clips){
    LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(7),dp(2),dp(7));
    TextView n=label(String.valueOf(number++),14,Color.BLACK,true);n.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);row.addView(n,new LinearLayout.LayoutParams(dp(30),-2));
    ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);thumb.setImageResource(android.R.drawable.ic_media_play);
-   try{Bitmap b=getContentResolver().loadThumbnail(clip.uri,new Size(16,16),null);thumb.setImageBitmap(b);}catch(Exception ignored){}
    LinearLayout.LayoutParams ti=new LinearLayout.LayoutParams(16,16);ti.rightMargin=dp(9);row.addView(thumb,ti);
    String title=clip.name.replaceFirst("(--[0-9]{2})[-_]([0-9]{2})[-_]([0-9]{2})(?=\\.mp4|[ (])","$1:$2:$3");
    TextView t=label(title,14,Color.BLACK,true);row.addView(t,new LinearLayout.LayoutParams(0,-2,1));
@@ -163,28 +182,49 @@ public class MainActivity extends Activity {
    duration.setSingleLine(true);
    LinearLayout.LayoutParams durationParams=new LinearLayout.LayoutParams(-2,-2);
    durationParams.leftMargin=dp(6);row.addView(duration,durationParams);
-   loadDuration(clip,duration);
+   loadMediaInfo(clip,thumb,duration,generation);
    row.setOnClickListener(v->startActivity(new Intent(this,PlayerActivity.class).setData(clip.uri).putExtra("title",title)));
    row.setOnLongClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);menu(clip);return true;});
    records.addView(row,new LinearLayout.LayoutParams(-1,-2));View line=new View(this);line.setBackgroundColor(0xffe5e7eb);records.addView(line,new LinearLayout.LayoutParams(-1,1));
   }
  }
- private void loadDuration(Clip clip,TextView view){
+ private void loadMediaInfo(Clip clip,ImageView thumb,TextView view,int generation){
+  if(closed)return;
   String cached=durations.get(clip.uri);
-  if(cached!=null){view.setText(cached);return;}
+  Bitmap cachedThumb=thumbnails.get(clip.uri);
+  if(cached!=null)view.setText(cached);
+  if(cachedThumb!=null)thumb.setImageBitmap(cachedThumb);
+  if(cached!=null&&cachedThumb!=null)return;
   durationWorker.execute(()->{
-   String value="--:--";
-   MediaMetadataRetriever retriever=new MediaMetadataRetriever();
-   try{
-    retriever.setDataSource(this,clip.uri);
-    String raw=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
-    if(raw!=null){long ms=Long.parseLong(raw);if(ms>=0)value=PlayerActivity.formatDuration(ms);}
-   }catch(Exception ignored){}finally{try{retriever.release();}catch(Exception ignored){}}
-   final String result=value;
-   runOnUiThread(()->{if(isDestroyed())return;if(!"--:--".equals(result))durations.put(clip.uri,result);view.setText(result);});
+   if(Thread.currentThread().isInterrupted())return;
+   String value=cached!=null?cached:"--:--";
+   Bitmap image=cachedThumb;
+   if(value.equals("--:--")){
+    MediaMetadataRetriever retriever=null;
+    try{
+     retriever=new MediaMetadataRetriever();
+     retriever.setDataSource(getApplicationContext(),clip.uri);
+     String raw=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+     if(raw!=null){long ms=Long.parseLong(raw);if(ms>=0)value=PlayerActivity.formatDuration(ms);}
+    }catch(Exception ex){Log.w("CepGuvenlik","Video duration unavailable",ex);}
+    finally{if(retriever!=null)try{retriever.release();}catch(Exception ignored){}}
+   }
+   if(image==null&&!Thread.currentThread().isInterrupted()){
+    try{image=getContentResolver().loadThumbnail(clip.uri,new Size(16,16),null);}
+    catch(Exception ex){Log.w("CepGuvenlik","Video thumbnail unavailable",ex);}
+   }
+   final String result=value;final Bitmap bitmap=image;
+   handler.post(()->{
+    if(closed||isFinishing()||isDestroyed()||generation!=listGeneration)return;
+    if(!"--:--".equals(result))durations.put(clip.uri,result);
+    if(bitmap!=null){thumbnails.put(clip.uri,bitmap);thumb.setImageBitmap(bitmap);}
+    view.setText(result);
+   });
   });
  }
- @Override protected void onDestroy(){durationWorker.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){
+  closed=true;handler.removeCallbacksAndMessages(null);listWorker.shutdownNow();durationWorker.shutdownNow();thumbnails.evictAll();super.onDestroy();
+ }
  private void menu(Clip clip){
   LinearLayout row=new LinearLayout(this);row.setPadding(dp(16),dp(16),dp(16),dp(16));row.setGravity(Gravity.CENTER);
   Button share=button("Paylaş",BLUE),delete=button("Sil",RED);
@@ -214,7 +254,7 @@ public class MainActivity extends Activity {
  private void confirmDelete(Clip c){
   new AlertDialog.Builder(this).setTitle("Kaydı sil?").setMessage(c.name).setNegativeButton("Vazgeç",null).setPositiveButton("Devam",(d,w)->
    new AlertDialog.Builder(this).setTitle("Kesin olarak sil?").setMessage("Dosya telefon hafızasından da silinecek.").setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(dd,ww)->{
-    try{int count=getContentResolver().delete(c.uri,null,null);if(count>0){MotionService.revision++;refresh();toast("Kayıt silindi.");}else toast("Dosya bulunamadı.");}
+    try{int count=getContentResolver().delete(c.uri,null,null);if(count>0){durations.remove(c.uri);thumbnails.remove(c.uri);MotionService.revision++;refresh();toast("Kayıt silindi.");}else toast("Dosya bulunamadı.");}
     catch(Exception e){toast("Dosya silinemedi.");}
    }).show()).show();
  }
@@ -234,7 +274,7 @@ public class MainActivity extends Activity {
         int count=0,failed=0;
         for(Clip c:clips){try{if(getContentResolver().delete(c.uri,null,null)>0)count++;else failed++;}catch(Exception ex){failed++;}}
         final int ok=count,bad=failed;
-        runOnUiThread(()->{deleting=false;MotionService.revision++;refresh();updateStatus();toast(ok+" kayıt silindi"+(bad>0?", "+bad+" silinemedi":"")+".");});
+        runOnUiThread(()->{deleting=false;durations.clear();thumbnails.evictAll();MotionService.revision++;refresh();updateStatus();toast(ok+" kayıt silindi"+(bad>0?", "+bad+" silinemedi":"")+".");});
        }).start();
       }).show()).show();
  }
