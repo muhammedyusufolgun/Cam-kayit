@@ -28,7 +28,15 @@ public class MainActivity extends Activity {
  private LinearLayout records;
  private TextView status;
  private Button toggle;
- private TextView archiveMenu;
+ private LinearLayout archiveHeader;
+ private boolean headerPressed=false;
+ private final Runnable archiveHold=()->{
+  if(!headerPressed||closed||isFinishing())return;
+  headerPressed=false;
+  archiveHeader.setPressed(false);
+  archiveHeader.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+  confirmDeleteAll();
+ };
  private boolean deleting=false;
  private Uri exportUri;
  private String listKey="";
@@ -68,20 +76,38 @@ public class MainActivity extends Activity {
    }else{left=insets.getSystemWindowInsetLeft();top=insets.getSystemWindowInsetTop();right=insets.getSystemWindowInsetRight();bottom=insets.getSystemWindowInsetBottom();}
    v.setPadding(left,top,right,bottom+dp(40));return insets;
   });
-  LinearLayout headerBar=new LinearLayout(this);headerBar.setGravity(Gravity.CENTER_VERTICAL);headerBar.setBackgroundColor(Color.BLACK);
-  Space balance=new Space(this);headerBar.addView(balance,new LinearLayout.LayoutParams(dp(44),1));
+  archiveHeader=vertical();archiveHeader.setGravity(Gravity.CENTER);archiveHeader.setBackgroundColor(Color.BLACK);
   TextView header=label("Cep Güvenlik Kaydı",20,Color.WHITE,true);header.setGravity(Gravity.CENTER);
-  headerBar.addView(header,new LinearLayout.LayoutParams(0,dp(48),1));
-  archiveMenu=label("⋮",26,Color.WHITE,true);archiveMenu.setGravity(Gravity.CENTER);archiveMenu.setContentDescription("Kayıt yönetimi menüsü");archiveMenu.setFocusable(true);
-  headerBar.addView(archiveMenu,new LinearLayout.LayoutParams(dp(44),dp(48)));
-  archiveMenu.setOnClickListener(v->{
-   PopupMenu menu=new PopupMenu(this,archiveMenu);
-   MenuItem item=menu.getMenu().add("Tüm kayıtları sil");
-   item.setEnabled(!MotionService.running&&!deleting);
-   menu.setOnMenuItemClickListener(chosen->{archiveMenu.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);confirmDeleteAll();return true;});
-   menu.show();
+  archiveHeader.addView(header,new LinearLayout.LayoutParams(-1,dp(29)));
+  TextView management=label("Kayıt yönetimi · 3 sn basılı tutun",11,0xffdddddd,false);management.setGravity(Gravity.CENTER);
+  archiveHeader.addView(management,new LinearLayout.LayoutParams(-1,dp(19)));
+  archiveHeader.setContentDescription("Cep Güvenlik Kaydı. Tüm kayıtları yönetmek için üç saniye basılı tutun.");
+  archiveHeader.setFocusable(true);
+  archiveHeader.setOnTouchListener((v,event)->{
+   switch(event.getActionMasked()){
+    case MotionEvent.ACTION_DOWN:
+     headerPressed=true;v.setPressed(true);handler.removeCallbacks(archiveHold);handler.postDelayed(archiveHold,3000);return true;
+    case MotionEvent.ACTION_MOVE:
+     if(event.getX()<0||event.getY()<0||event.getX()>v.getWidth()||event.getY()>v.getHeight())cancelArchiveHold();
+     return true;
+    case MotionEvent.ACTION_UP:
+    case MotionEvent.ACTION_CANCEL:
+    case MotionEvent.ACTION_POINTER_DOWN:
+     cancelArchiveHold();return true;
+    default:return true;
+   }
   });
-  screen.addView(headerBar,new LinearLayout.LayoutParams(-1,dp(48)));
+  archiveHeader.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+   @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){
+    super.onInitializeAccessibilityNodeInfo(host,info);
+    info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK,"Tüm kayıtları yönet"));
+   }
+   @Override public boolean performAccessibilityAction(View host,int action,Bundle args){
+    if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK){host.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);confirmDeleteAll();return true;}
+    return super.performAccessibilityAction(host,action,args);
+   }
+  });
+  screen.addView(archiveHeader,new LinearLayout.LayoutParams(-1,dp(54)));
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setBackgroundColor(Color.WHITE);
   LinearLayout root=vertical();scroll.addView(root);
   screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -97,6 +123,7 @@ public class MainActivity extends Activity {
   setContentView(screen);screen.requestApplyInsets();
   MotionService.channel(this);
  }
+ private void cancelArchiveHold(){headerPressed=false;handler.removeCallbacks(archiveHold);if(archiveHeader!=null)archiveHeader.setPressed(false);}
  private void askStart(){
   new AlertDialog.Builder(this).setTitle("Kamera izlemeyi başlat")
    .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi sürekli analiz eder, hareket olduğunda sessiz MP4 dosyası kaydeder. Ana ekrana dönseniz bile görünür bildirimle devam eder. Yalnızca izinli alanlarda kullanın.")
@@ -125,7 +152,7 @@ public class MainActivity extends Activity {
   status.setText("Ön kamera • "+MotionService.status);
  }
  @Override protected void onResume(){super.onResume();uiVisible=false;refresh();handler.removeCallbacks(poll);handler.post(poll);}
- @Override protected void onPause(){uiVisible=false;handler.removeCallbacks(poll);super.onPause();}
+ @Override protected void onPause(){cancelArchiveHold();uiVisible=false;handler.removeCallbacks(poll);super.onPause();}
  private static final class Clip{
   final Uri uri;final String name;
   Clip(Uri u,String n){uri=u;name=n;}

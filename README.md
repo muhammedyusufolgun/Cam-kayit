@@ -9,7 +9,7 @@ Android 10+; Kotlin gerektirmeyen Java/CameraX uygulaması. Uygulama adı **Cep 
 - Arayüz yalnızca ön kamerayı başlatır. Kamera kullanımı ve izleme durumu görünür kalır. Ekran kilitliyken çalışma gerçek cihazda sınanmalıdır.
 - Videolar Download/Cep Guvenlik altında `Cam Kayıt-10, 12, 2026 20-15.mp4` biçiminde saklanır. Aynı dakika içindeki çakışmalarda MediaStore benzersiz ek ad oluşturabilir. Eski ad biçimleri listelenmeye devam eder.
 - Uygulamada en yeni kayıt ilk sıradadır. Uzun basınca kısa sistem dokunsal uyarısı (telefonun titreşim ayarına bağlı), Paylaş/Sil seçenekleri, silmede iki onay. Kaydet ile başka konuma kopyalanabilir.
-- Canlı önizleme alanı kaldırıldı, görünür ön kamera durumu ve kullanım açıklaması korundu. Tüm kayıtları silme işlemi başlıktaki görünür üç nokta menüsünden, kısa dokunsal uyarıyla, izleme kapalıyken ve iki onayla yapılır.
+- Canlı önizleme alanı kaldırıldı, görünür ön kamera durumu ve kullanım açıklaması korundu. Tüm kayıtları silme işlemi başlıkta belirtilen 3 saniyelik basılı tutma hareketiyle, kısa dokunsal uyarıyla, izleme kapalıyken ve iki onayla yapılır.
 - Video oynatıcı ekran dönüşüne uyum sağlar; orijinal en-boy oranı korunur. Algılama basit görüntü değişimi analizidir, insan tanıma değildir; ortam ışığı, telefon hareketi ve kamera kısıtları yanlış algılamaya neden olabilir.
 
 ## Derleme
@@ -20,3 +20,5 @@ JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug`. Debug APK test 
 - v1.6: Ana ekrandaki kırmızı toplu silme düğmesi kaldırıldı. İmza, kaydırılabilir içerikten bağımsız olarak ekran altında, sistem gezinme alanından 40 dp yukarıda sabitlendi.
 
 - v1.7: Arşiv sorgusu ve MP4 süre/kapak okuma işlemleri kullanıcı arayüzü iş parçacığından ayrıldı; bozuk veya erişilemeyen videolarda varsayılan simge ve --:-- gösterilir. Ekran kapanırken bekleyen arşiv görevleri temizlenir. Kamera/izleme davranışı değiştirilmedi.
+
+- v1.8: Üç nokta menüsü kaldırıldı. Başlıkta görünür kayıt yönetimi açıklaması ile 3 saniyelik basılı tutma, kısa dokunsal uyarı ve iki onaylı toplu silme eklendi. Erken bırakma veya ekran değişimi işlemi iptal eder; izleme açıkken silme yapılamaz.
