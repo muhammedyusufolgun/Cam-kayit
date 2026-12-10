@@ -122,6 +122,29 @@ public class MainActivity extends Activity {
   screen.addView(signature,new LinearLayout.LayoutParams(-1,dp(24)));
   setContentView(screen);screen.requestApplyInsets();
   MotionService.channel(this);
+  handler.post(this::showPreviousCrash);
+ }
+ private void showPreviousCrash(){
+  if(Build.VERSION.SDK_INT<30||closed||isFinishing())return;
+  try{
+   android.content.SharedPreferences prefs=getSharedPreferences("diagnostics",MODE_PRIVATE);
+   long seen=prefs.getLong("seenCrash",0);
+   ActivityManager am=getSystemService(ActivityManager.class);
+   if(am==null)return;
+   for(ApplicationExitInfo info:am.getHistoricalProcessExitReasons(getPackageName(),0,8)){
+    int reason=info.getReason();
+    if(info.getTimestamp()<=seen||!(reason==ApplicationExitInfo.REASON_CRASH||reason==ApplicationExitInfo.REASON_CRASH_NATIVE||reason==ApplicationExitInfo.REASON_ANR))continue;
+    String kind=reason==ApplicationExitInfo.REASON_CRASH?"Java çökmesi":reason==ApplicationExitInfo.REASON_CRASH_NATIVE?"Native çökme":"Yanıt vermeme (ANR)";
+    String report="Cep Guvenlik • "+kind+"\nAndroid API: "+Build.VERSION.SDK_INT+"\nCihaz: "+Build.MANUFACTURER+" "+Build.MODEL+"\nKod: "+reason+" / "+info.getStatus()+"\n"+String.valueOf(info.getDescription());
+    prefs.edit().putLong("seenCrash",info.getTimestamp()).apply();
+    new AlertDialog.Builder(this).setTitle("Önceki kapanma bilgisi").setMessage(report)
+      .setNegativeButton("Kapat",null).setPositiveButton("Hata bilgisini kopyala",(d,w)->{
+       android.content.ClipboardManager cb=getSystemService(android.content.ClipboardManager.class);
+       if(cb!=null)cb.setPrimaryClip(ClipData.newPlainText("Cep Guvenlik hata bilgisi",report));
+      }).show();
+    break;
+   }
+  }catch(RuntimeException ex){Log.w("CepGuvenlik","Exit diagnostics unavailable",ex);}
  }
  private void cancelArchiveHold(){headerPressed=false;handler.removeCallbacks(archiveHold);if(archiveHeader!=null)archiveHeader.setPressed(false);}
  private void askStart(){
@@ -210,7 +233,10 @@ public class MainActivity extends Activity {
    LinearLayout.LayoutParams durationParams=new LinearLayout.LayoutParams(-2,-2);
    durationParams.leftMargin=dp(6);row.addView(duration,durationParams);
    loadMediaInfo(clip,thumb,duration,generation);
-   row.setOnClickListener(v->startActivity(new Intent(this,PlayerActivity.class).setData(clip.uri).putExtra("title",title)));
+   row.setOnClickListener(v->{
+    if(MotionService.running){toast("Video oynatmadan önce kamera izlemeyi durdurun.");return;}
+    startActivity(new Intent(this,PlayerActivity.class).setData(clip.uri).putExtra("title",title));
+   });
    row.setOnLongClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);menu(clip);return true;});
    records.addView(row,new LinearLayout.LayoutParams(-1,-2));View line=new View(this);line.setBackgroundColor(0xffe5e7eb);records.addView(line,new LinearLayout.LayoutParams(-1,1));
   }

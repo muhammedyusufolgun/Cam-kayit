@@ -26,3 +26,5 @@ JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug`. Debug APK test 
 - v1.9: Başlıkta yalnızca Kayıt yönetimi ibaresi görünür. Üç saniyelik basılı tutma ve iki onay korunur. v1.8 derlemesindeki Java alan başlatma sırası hatası giderildi.
 
 - v2.0: CameraX 1.4.2 → 1.5.3 (Android 17 kamera çökme düzeltmesini içeren kararlı seri). Kamera başlatma, kayıt sonlandırma, ekran dönüşü ve oynatıcı yaşam döngüsündeki hata kontrolleri güçlendirildi. Hatalar Android Logcat üzerinde CepGuvenlik etiketiyle kaydedilir. Görünür kamera bildirimi, kullanıcı başlatma onayı ve önceki arayüz korunur. Fiziksel cihaz doğrulaması gereklidir.
+
+- v2.1: VideoView yerine AndroidX Media3 ExoPlayer 1.6.1 kullanılır. Kamera ve oynatıcı aynı anda açılmaz; kayıt izlemeyi durdurduktan sonra oynatılır. Oynatıcı ekran kapanınca kaynaklarını bırakır. Android 11+ cihazlarda önceki Java/native çökme veya ANR bilgisi bir kez yerel olarak gösterilir ve kullanıcı isterse kopyalanabilir; otomatik veri gönderilmez. Kayıt biçimi ve mevcut arayüz korunur.

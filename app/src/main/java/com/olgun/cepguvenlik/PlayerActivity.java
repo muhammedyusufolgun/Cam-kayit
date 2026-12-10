@@ -11,26 +11,27 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.*;
 import android.widget.*;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.ui.PlayerView;
 import java.util.Locale;
 
 public class PlayerActivity extends Activity {
- private VideoView video;
+ private PlayerView video;
+ private ExoPlayer player;
  private Button playButton;
  private SeekBar progress;
  private TextView elapsed;
- private boolean prepared=false,foreground=false,play=true,dragging=false;
- private int position;
+ private boolean play=true,dragging=false,foreground=false,failed=false;
+ private long position;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final Runnable ticker=new Runnable(){public void run(){
-  if(!foreground)return;
-  try{
-   if(prepared&&!dragging){
-    progress.setProgress(video.getCurrentPosition());
-    elapsed.setText(formatDuration(video.getCurrentPosition())+" / "+formatDuration(video.getDuration()));
-   }
-   updateButton();
-  }catch(RuntimeException ex){playbackFailed(ex);return;}
-  handler.postDelayed(this,250);
+  if(!foreground||failed)return;
+  if(player!=null)try{updateControls();}catch(RuntimeException ex){playbackFailed("Oynatma işlemi başarısız",ex);}
+  if(foreground&&!failed)handler.postDelayed(this,250);
  }};
  public static String formatDuration(long ms){
   long seconds=Math.max(0,ms)/1000;
@@ -43,6 +44,8 @@ public class PlayerActivity extends Activity {
  }
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
+  if(getIntent().getData()==null){finish();return;}
+  if(MotionService.running){Toast.makeText(this,"Video oynatmadan önce kamera izlemeyi durdurun.",Toast.LENGTH_LONG).show();finish();return;}
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
   getWindow().setStatusBarColor(Color.WHITE);
@@ -76,39 +79,65 @@ public class PlayerActivity extends Activity {
   }
   FrameLayout frame=new FrameLayout(this);frame.setBackgroundColor(Color.BLACK);
   LinearLayout.LayoutParams area=new LinearLayout.LayoutParams(-1,0,1);area.setMargins(dp(8),dp(4),dp(8),dp(4));root.addView(frame,area);
-  video=new VideoView(this);frame.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+
+  video=new PlayerView(this);video.setUseController(false);frame.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
   LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);controls.setPadding(dp(8),0,dp(8),0);
-  playButton=new Button(this);playButton.setAllCaps(false);playButton.setText("Duraklat");playButton.setEnabled(false);
+  playButton=new Button(this);playButton.setAllCaps(false);playButton.setText("Oynat");playButton.setEnabled(false);
   controls.addView(playButton,new LinearLayout.LayoutParams(-2,dp(44)));
   progress=new SeekBar(this);progress.setEnabled(false);controls.addView(progress,new LinearLayout.LayoutParams(0,dp(44),1));
   elapsed=label("00:00 / 00:00",12,Color.BLACK,true);elapsed.setSingleLine(true);controls.addView(elapsed,new LinearLayout.LayoutParams(-2,-2));
   root.addView(controls,new LinearLayout.LayoutParams(-1,dp(48)));
   setContentView(root);root.requestApplyInsets();
-  if(state!=null){position=state.getInt("position");play=state.getBoolean("play",true);}
-  if(getIntent().getData()==null){finish();return;}
+  if(state!=null){position=state.getLong("position",0);play=state.getBoolean("play",true);}
   playButton.setOnClickListener(v->{
-   if(!prepared)return;
-   if(video.isPlaying()){video.pause();play=false;}
-   else{if(video.getCurrentPosition()>=video.getDuration()-250)video.seekTo(0);play=true;video.start();}
-   updateButton();
+   if(player==null||failed)return;
+   try{if(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED){player.pause();}
+   else{if(player.getPlaybackState()==Player.STATE_ENDED)player.seekTo(0);player.play();}updateControls();}
+   catch(RuntimeException ex){playbackFailed("Oynatma işlemi başarısız",ex);}
   });
   progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    public void onStartTrackingTouch(SeekBar s){dragging=true;}
-   public void onProgressChanged(SeekBar s,int value,boolean user){if(user)elapsed.setText(formatDuration(value)+" / "+formatDuration(video.getDuration()));}
-   public void onStopTrackingTouch(SeekBar s){video.seekTo(s.getProgress());dragging=false;}
+   public void onProgressChanged(SeekBar s,int value,boolean user){if(user&&player!=null)elapsed.setText(formatDuration(value)+" / "+formatDuration(player.getDuration()));}
+   public void onStopTrackingTouch(SeekBar s){dragging=false;if(player!=null)try{player.seekTo(s.getProgress());}catch(RuntimeException ex){playbackFailed("Video konumu değiştirilemedi",ex);}}
   });
-  video.setOnPreparedListener(mp->{prepared=true;progress.setMax(Math.max(0,video.getDuration()));progress.setEnabled(true);playButton.setEnabled(true);video.seekTo(position);if(play&&foreground)video.start();updateButton();});
-  video.setOnCompletionListener(mp->{play=false;position=video.getDuration();updateButton();});
-  video.setOnErrorListener((mp,a,b)->{Toast.makeText(this,"Video oynatılamadı.",Toast.LENGTH_SHORT).show();finish();return true;});
-  try{video.setVideoURI(getIntent().getData());}catch(RuntimeException ex){playbackFailed(ex);}
  }
- private void playbackFailed(RuntimeException ex){
-  Log.e("CepGuvenlik","Playback failed",ex);prepared=false;foreground=false;handler.removeCallbacks(ticker);
-  if(!isFinishing()){Toast.makeText(this,"Video açılamadı. Dosya bozuk veya erişilemiyor olabilir.",Toast.LENGTH_LONG).show();finish();}
+ private void initialize(){
+  if(player!=null||failed||isFinishing()||video==null)return;
+  try{
+   player=new ExoPlayer.Builder(this).build();
+   player.addListener(new Player.Listener(){
+    @Override public void onPlayerError(PlaybackException error){playbackFailed("Video açılamadı: "+error.getErrorCodeName(),error);}
+   });
+   video.setPlayer(player);
+   player.setMediaItem(MediaItem.fromUri(getIntent().getData()));
+   player.seekTo(position);player.setPlayWhenReady(play);player.prepare();
+  }catch(RuntimeException | LinkageError ex){playbackFailed("Video oynatıcı başlatılamadı",ex);}
  }
- private void updateButton(){if(prepared)playButton.setText(video.isPlaying()?"Duraklat":"Oynat");}
- @Override protected void onPause(){foreground=false;handler.removeCallbacks(ticker);if(prepared)try{position=video.getCurrentPosition();play=video.isPlaying();video.pause();}catch(RuntimeException ex){Log.w("CepGuvenlik","Pause failed",ex);}super.onPause();}
- @Override protected void onResume(){super.onResume();foreground=true;if(prepared)try{video.seekTo(position);if(play)video.start();}catch(RuntimeException ex){playbackFailed(ex);return;}handler.removeCallbacks(ticker);handler.post(ticker);}
- @Override protected void onDestroy(){handler.removeCallbacks(ticker);if(video!=null)try{video.stopPlayback();}catch(RuntimeException ex){Log.w("CepGuvenlik","Player release failed",ex);}super.onDestroy();}
- @Override protected void onSaveInstanceState(Bundle state){state.putInt("position",prepared?video.getCurrentPosition():position);state.putBoolean("play",play);super.onSaveInstanceState(state);}
+ private void updateControls(){
+  if(player==null)return;
+  long total=player.getDuration(),current=player.getCurrentPosition();
+  boolean ready=total!=C.TIME_UNSET&&total>=0;
+  progress.setEnabled(ready);
+  if(!dragging){progress.setMax(ready?(int)Math.min(Integer.MAX_VALUE,total):0);progress.setProgress((int)Math.min(Integer.MAX_VALUE,Math.max(0,current)));elapsed.setText(formatDuration(current)+" / "+formatDuration(ready?total:0));}
+  playButton.setEnabled(player.getPlaybackState()!=Player.STATE_IDLE);
+  playButton.setText(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED?"Duraklat":"Oynat");
+ }
+ private void playbackFailed(String message,Throwable error){
+  if(failed)return;
+  failed=true;Log.e("CepGuvenlik",message,error);handler.removeCallbacks(ticker);
+  if(!isFinishing()){Toast.makeText(this,message,Toast.LENGTH_LONG).show();finish();}
+ }
+ private void releasePlayer(){
+  ExoPlayer old=player;player=null;
+  if(old==null)return;
+  try{position=old.getCurrentPosition();play=old.getPlayWhenReady()&&old.getPlaybackState()!=Player.STATE_ENDED;}catch(RuntimeException ex){Log.w("CepGuvenlik","Read playback state",ex);}
+  try{video.setPlayer(null);}catch(RuntimeException ex){Log.w("CepGuvenlik","Detach player",ex);}
+  try{old.release();}catch(RuntimeException ex){Log.w("CepGuvenlik","Release player",ex);}
+ }
+ @Override protected void onStart(){super.onStart();initialize();}
+ @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(ticker);handler.post(ticker);}
+ @Override protected void onPause(){foreground=false;handler.removeCallbacks(ticker);if(player!=null){play=player.getPlayWhenReady();player.pause();}super.onPause();}
+ @Override protected void onStop(){boolean resume=play;releasePlayer();play=resume;super.onStop();}
+ @Override protected void onDestroy(){handler.removeCallbacks(ticker);releasePlayer();super.onDestroy();}
+ @Override protected void onSaveInstanceState(Bundle state){state.putLong("position",player!=null?player.getCurrentPosition():position);state.putBoolean("play",play);super.onSaveInstanceState(state);}
 }
