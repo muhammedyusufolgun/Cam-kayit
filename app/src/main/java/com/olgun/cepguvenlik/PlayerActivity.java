@@ -51,14 +51,11 @@ public class PlayerActivity extends Activity {
   getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
   getWindow().setStatusBarColor(Color.WHITE);
   getWindow().setNavigationBarColor(Color.WHITE);
-  if(Build.VERSION.SDK_INT>=30){
-   getWindow().setDecorFitsSystemWindows(false);
-   WindowInsetsController controller=getWindow().getInsetsController();
-   if(controller!=null){
-    controller.show(WindowInsets.Type.systemBars());
-    controller.setSystemBarsAppearance(WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
-   }
-  }else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+  // Create the decor before changing window configuration. Never query
+  // PhoneWindow.getInsetsController() before the content view is attached.
+  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+  if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+  else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Color.WHITE);
   root.setOnApplyWindowInsetsListener((v,insets)->{
    int left,top,right,bottom;
@@ -88,7 +85,12 @@ public class PlayerActivity extends Activity {
   progress=new SeekBar(this);progress.setEnabled(false);controls.addView(progress,new LinearLayout.LayoutParams(0,dp(44),1));
   elapsed=label("00:00 / 00:00",12,Color.BLACK,true);elapsed.setSingleLine(true);controls.addView(elapsed,new LinearLayout.LayoutParams(-2,-2));
   root.addView(controls,new LinearLayout.LayoutParams(-1,dp(48)));
-  setContentView(root);root.requestApplyInsets();
+  setContentView(root);
+  root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+   @Override public void onViewAttachedToWindow(View v){v.post(()->showSystemBars(v));}
+   @Override public void onViewDetachedFromWindow(View v){}
+  });
+  root.post(()->showSystemBars(root));
   if(state!=null){position=state.getLong("position",0);play=state.getBoolean("play",true);}
   playButton.setOnClickListener(v->{
    if(player==null||failed)return;
@@ -101,6 +103,25 @@ public class PlayerActivity extends Activity {
    public void onProgressChanged(SeekBar s,int value,boolean user){if(user&&player!=null)elapsed.setText(formatDuration(value)+" / "+formatDuration(player.getDuration()));}
    public void onStopTrackingTouch(SeekBar s){dragging=false;if(player!=null)try{player.seekTo(s.getProgress());}catch(RuntimeException ex){playbackFailed("Video konumu değiştirilemedi",ex);}}
   });
+ }
+ private void showSystemBars(View attached){
+  if(isFinishing()||isDestroyed()||!attached.isAttachedToWindow())return;
+  try{
+   if(Build.VERSION.SDK_INT>=30){
+    // View-based lookup is safe once attached and can legitimately be null.
+    WindowInsetsController controller=attached.getWindowInsetsController();
+    if(controller!=null){
+     controller.show(WindowInsets.Type.systemBars());
+     int appearance=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+     controller.setSystemBarsAppearance(appearance,appearance);
+    }
+   }
+   attached.requestApplyInsets();
+  }catch(RuntimeException ex){Log.w("CepGuvenlik","System bars configuration unavailable",ex);}
+ }
+ @Override public void onWindowFocusChanged(boolean focus){
+  super.onWindowFocusChanged(focus);
+  if(focus){View decor=getWindow().getDecorView();if(decor!=null)showSystemBars(decor);}
  }
  private void initialize(){
   if(player!=null||failed||isFinishing()||video==null)return;
