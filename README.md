@@ -24,3 +24,5 @@ JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug`. Debug APK test 
 - v1.8: Üç nokta menüsü kaldırıldı. Başlıkta görünür kayıt yönetimi açıklaması ile 3 saniyelik basılı tutma, kısa dokunsal uyarı ve iki onaylı toplu silme eklendi. Erken bırakma veya ekran değişimi işlemi iptal eder; izleme açıkken silme yapılamaz.
 
 - v1.9: Başlıkta yalnızca Kayıt yönetimi ibaresi görünür. Üç saniyelik basılı tutma ve iki onay korunur. v1.8 derlemesindeki Java alan başlatma sırası hatası giderildi.
+
+- v2.0: CameraX 1.4.2 → 1.5.3 (Android 17 kamera çökme düzeltmesini içeren kararlı seri). Kamera başlatma, kayıt sonlandırma, ekran dönüşü ve oynatıcı yaşam döngüsündeki hata kontrolleri güçlendirildi. Hatalar Android Logcat üzerinde CepGuvenlik etiketiyle kaydedilir. Görünür kamera bildirimi, kullanıcı başlatma onayı ve önceki arayüz korunur. Fiziksel cihaz doğrulaması gereklidir.
