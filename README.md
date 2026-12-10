@@ -14,3 +14,5 @@ Android 10+; Kotlin gerektirmeyen Java/CameraX uygulaması. Uygulama adı **Cep 
 
 ## Derleme
 JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug`. Debug APK test içindir. Fiziksel cihazda ön/arka kamera, kilit ekranı, MP4 ve silme/paylaşma senaryolarını test edin.
+
+- v1.5: Video oynatıcı başlık ve dosya adı, görünür sistem durum/gezinme çubukları, alt gezinme çubuğundan 24 dp boşluk ve oynatma/ilerleme kontrolleri içerir. Kayıt listesi gerçek MP4 süresini dakika:saniye biçiminde sağda gösterir (okunamayan süre --:--).

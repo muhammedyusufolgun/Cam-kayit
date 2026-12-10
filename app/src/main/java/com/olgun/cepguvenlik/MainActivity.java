@@ -10,6 +10,9 @@ import android.graphics.Typeface;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.media.MediaMetadataRetriever;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.os.*;
 import android.provider.MediaStore;
 import android.util.Size;
@@ -28,6 +31,8 @@ public class MainActivity extends Activity {
  private Uri exportUri;
  private String listKey="";
  private long observed=-1;
+ private final ExecutorService durationWorker=Executors.newSingleThreadExecutor();
+ private final Map<Uri,String> durations=new HashMap<>();
  private final int BLUE=0xff90caf9, RED=0xffe53935;
  private final Runnable poll=new Runnable(){public void run(){
   updateStatus();if(observed!=MotionService.revision){observed=MotionService.revision;refresh();}
@@ -133,11 +138,33 @@ public class MainActivity extends Activity {
    LinearLayout.LayoutParams ti=new LinearLayout.LayoutParams(16,16);ti.rightMargin=dp(9);row.addView(thumb,ti);
    String title=clip.name.replaceFirst("(--[0-9]{2})[-_]([0-9]{2})[-_]([0-9]{2})(?=\\.mp4|[ (])","$1:$2:$3");
    TextView t=label(title,14,Color.BLACK,true);row.addView(t,new LinearLayout.LayoutParams(0,-2,1));
-   row.setOnClickListener(v->startActivity(new Intent(this,PlayerActivity.class).setData(clip.uri)));
+   TextView duration=label("--:--",12,Color.BLACK,true);
+   duration.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+   duration.setSingleLine(true);
+   LinearLayout.LayoutParams durationParams=new LinearLayout.LayoutParams(-2,-2);
+   durationParams.leftMargin=dp(6);row.addView(duration,durationParams);
+   loadDuration(clip,duration);
+   row.setOnClickListener(v->startActivity(new Intent(this,PlayerActivity.class).setData(clip.uri).putExtra("title",title)));
    row.setOnLongClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);menu(clip);return true;});
    records.addView(row,new LinearLayout.LayoutParams(-1,-2));View line=new View(this);line.setBackgroundColor(0xffe5e7eb);records.addView(line,new LinearLayout.LayoutParams(-1,1));
   }
  }
+ private void loadDuration(Clip clip,TextView view){
+  String cached=durations.get(clip.uri);
+  if(cached!=null){view.setText(cached);return;}
+  durationWorker.execute(()->{
+   String value="--:--";
+   MediaMetadataRetriever retriever=new MediaMetadataRetriever();
+   try{
+    retriever.setDataSource(this,clip.uri);
+    String raw=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+    if(raw!=null){long ms=Long.parseLong(raw);if(ms>=0)value=PlayerActivity.formatDuration(ms);}
+   }catch(Exception ignored){}finally{try{retriever.release();}catch(Exception ignored){}}
+   final String result=value;
+   runOnUiThread(()->{if(isDestroyed())return;if(!"--:--".equals(result))durations.put(clip.uri,result);view.setText(result);});
+  });
+ }
+ @Override protected void onDestroy(){durationWorker.shutdownNow();super.onDestroy();}
  private void menu(Clip clip){
   LinearLayout row=new LinearLayout(this);row.setPadding(dp(16),dp(16),dp(16),dp(16));row.setGravity(Gravity.CENTER);
   Button share=button("Paylaş",BLUE),delete=button("Sil",RED);
