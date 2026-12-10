@@ -26,7 +26,8 @@ public class MainActivity extends Activity {
  private final Handler handler=new Handler(Looper.getMainLooper());
  private LinearLayout records;
  private TextView status;
- private Button toggle,deleteAll;
+ private Button toggle;
+ private TextView archiveMenu;
  private boolean deleting=false;
  private Uri exportUri;
  private String listKey="";
@@ -50,24 +51,44 @@ public class MainActivity extends Activity {
   super.onCreate(state);
   getWindow().setStatusBarColor(Color.WHITE);getWindow().setNavigationBarColor(Color.WHITE);
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(Color.WHITE);
-  scroll.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(0,insets.getSystemWindowInsetTop(),0,insets.getSystemWindowInsetBottom());return insets;});
+  LinearLayout screen=vertical();screen.setBackgroundColor(Color.WHITE);
+  if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+  else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+  screen.setOnApplyWindowInsetsListener((v,insets)->{
+   int left,top,right,bottom;
+   if(Build.VERSION.SDK_INT>=30){
+    android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+    left=bars.left;top=bars.top;right=bars.right;bottom=bars.bottom;
+   }else{left=insets.getSystemWindowInsetLeft();top=insets.getSystemWindowInsetTop();right=insets.getSystemWindowInsetRight();bottom=insets.getSystemWindowInsetBottom();}
+   v.setPadding(left,top,right,bottom+dp(40));return insets;
+  });
+  LinearLayout headerBar=new LinearLayout(this);headerBar.setGravity(Gravity.CENTER_VERTICAL);headerBar.setBackgroundColor(Color.BLACK);
+  Space balance=new Space(this);headerBar.addView(balance,new LinearLayout.LayoutParams(dp(44),1));
+  TextView header=label("Cep Güvenlik Kaydı",20,Color.WHITE,true);header.setGravity(Gravity.CENTER);
+  headerBar.addView(header,new LinearLayout.LayoutParams(0,dp(48),1));
+  archiveMenu=label("⋮",26,Color.WHITE,true);archiveMenu.setGravity(Gravity.CENTER);archiveMenu.setContentDescription("Kayıt yönetimi menüsü");archiveMenu.setFocusable(true);
+  headerBar.addView(archiveMenu,new LinearLayout.LayoutParams(dp(44),dp(48)));
+  archiveMenu.setOnClickListener(v->{
+   PopupMenu menu=new PopupMenu(this,archiveMenu);
+   MenuItem item=menu.getMenu().add("Tüm kayıtları sil");
+   item.setEnabled(!MotionService.running&&!deleting);
+   menu.setOnMenuItemClickListener(chosen->{archiveMenu.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);confirmDeleteAll();return true;});
+   menu.show();
+  });
+  screen.addView(headerBar,new LinearLayout.LayoutParams(-1,dp(48)));
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setBackgroundColor(Color.WHITE);
   LinearLayout root=vertical();scroll.addView(root);
-  TextView header=label("Cep Güvenlik Kaydı",20,Color.WHITE,true);header.setGravity(Gravity.CENTER);header.setBackgroundColor(Color.BLACK);
-  root.addView(header,new LinearLayout.LayoutParams(-1,dp(44)));
+  screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   Space space=new Space(this);root.addView(space,new LinearLayout.LayoutParams(1,dp(20)));
   records=vertical();records.setPadding(dp(5),0,dp(5),0);root.addView(records);
-  TextView signature=label("Muhammed Yusuf OLGUN",12,0xffbfc3c7,false);signature.setGravity(Gravity.CENTER);
-  LinearLayout.LayoutParams sign=new LinearLayout.LayoutParams(-1,-2);sign.topMargin=dp(16);sign.bottomMargin=dp(10);root.addView(signature,sign);
   status=label("Ön kamera • İzleme kapalı",14,0xff334155,true);status.setGravity(Gravity.CENTER);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
-  deleteAll=button("Tüm kayıtları sil",RED);
-  LinearLayout.LayoutParams del=new LinearLayout.LayoutParams(-1,dp(44));del.setMargins(dp(12),dp(8),dp(12),dp(8));root.addView(deleteAll,del);
-  deleteAll.setOnClickListener(v->confirmDeleteAll());
   toggle=button("İzlemeyi başlat",BLUE);
   LinearLayout.LayoutParams ctl=new LinearLayout.LayoutParams(-1,dp(46));ctl.setMargins(dp(12),dp(4),dp(12),dp(8));root.addView(toggle,ctl);
   toggle.setOnClickListener(v->{if(MotionService.running){startService(new Intent(this,MotionService.class).setAction(MotionService.STOP));}else askStart();});
   TextView info=label("Ön kamera hareketleri kaydeder. İzleme bildirimi görünür; yalnızca izinli alanlarda kullanın.",12,0xff64748b,false);info.setPadding(dp(12),dp(4),dp(12),dp(12));root.addView(info);
-  setContentView(scroll);
+  TextView signature=label("Muhammed Yusuf OLGUN",12,0xffbfc3c7,false);signature.setGravity(Gravity.CENTER);
+  screen.addView(signature,new LinearLayout.LayoutParams(-1,dp(24)));
+  setContentView(screen);screen.requestApplyInsets();
   MotionService.channel(this);
  }
  private void askStart(){
@@ -95,7 +116,6 @@ public class MainActivity extends Activity {
  private void updateStatus(){
   boolean running=MotionService.running;int remaining=MotionService.countdownSeconds;
   toggle.setText(remaining>0?"İptal ("+remaining+" sn)":running?"İzlemeyi durdur":"İzlemeyi başlat");toggle.setEnabled(!deleting);
-  deleteAll.setEnabled(!running&&!deleting);
   status.setText("Ön kamera • "+MotionService.status);
  }
  @Override protected void onResume(){super.onResume();uiVisible=false;refresh();handler.removeCallbacks(poll);handler.post(poll);}

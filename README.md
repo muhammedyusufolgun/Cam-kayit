@@ -9,10 +9,12 @@ Android 10+; Kotlin gerektirmeyen Java/CameraX uygulaması. Uygulama adı **Cep 
 - Arayüz yalnızca ön kamerayı başlatır. Kamera kullanımı ve izleme durumu görünür kalır. Ekran kilitliyken çalışma gerçek cihazda sınanmalıdır.
 - Videolar Download/Cep Guvenlik altında `Cam Kayıt-10, 12, 2026 20-15.mp4` biçiminde saklanır. Aynı dakika içindeki çakışmalarda MediaStore benzersiz ek ad oluşturabilir. Eski ad biçimleri listelenmeye devam eder.
 - Uygulamada en yeni kayıt ilk sıradadır. Uzun basınca kısa sistem dokunsal uyarısı (telefonun titreşim ayarına bağlı), Paylaş/Sil seçenekleri, silmede iki onay. Kaydet ile başka konuma kopyalanabilir.
-- Canlı önizleme alanı kaldırıldı, görünür ön kamera durumu ve kullanım açıklaması korundu. Tüm kayıtları silme işlemi görünür düğmeyle, izleme kapalıyken ve iki onayla yapılır.
+- Canlı önizleme alanı kaldırıldı, görünür ön kamera durumu ve kullanım açıklaması korundu. Tüm kayıtları silme işlemi başlıktaki görünür üç nokta menüsünden, kısa dokunsal uyarıyla, izleme kapalıyken ve iki onayla yapılır.
 - Video oynatıcı ekran dönüşüne uyum sağlar; orijinal en-boy oranı korunur. Algılama basit görüntü değişimi analizidir, insan tanıma değildir; ortam ışığı, telefon hareketi ve kamera kısıtları yanlış algılamaya neden olabilir.
 
 ## Derleme
 JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug`. Debug APK test içindir. Fiziksel cihazda ön/arka kamera, kilit ekranı, MP4 ve silme/paylaşma senaryolarını test edin.
 
 - v1.5: Video oynatıcı başlık ve dosya adı, görünür sistem durum/gezinme çubukları, alt gezinme çubuğundan 24 dp boşluk ve oynatma/ilerleme kontrolleri içerir. Kayıt listesi gerçek MP4 süresini dakika:saniye biçiminde sağda gösterir (okunamayan süre --:--).
+
+- v1.6: Ana ekrandaki kırmızı toplu silme düğmesi kaldırıldı. İmza, kaydırılabilir içerikten bağımsız olarak ekran altında, sistem gezinme alanından 40 dp yukarıda sabitlendi.
