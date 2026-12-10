@@ -97,7 +97,7 @@ public class MotionService extends LifecycleService {
   } catch(Exception e){status="Kamera izleme başlatılamadı";stopSelf();return START_NOT_STICKY;}
   running=true; stopping=false; countdownSeconds=5; status="İzleme başlayacak: 5 sn";
   String mode=intent.getStringExtra("mode");
-  if(mode==null)mode="both";
+  if(mode==null)mode="front";
   selectedMode=mode;
   try {
    wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"CepGuvenlik:active-monitor");
@@ -214,8 +214,8 @@ public class MotionService extends LifecycleService {
   }
   void begin(){
    try{
-    String date=new SimpleDateFormat("dd.MM.yyyy--HH:mm:ss",Locale.ROOT).format(new Date());
-    String name=(front?"ÖnCam":"ArkaCam")+"--Kayıt-"+date+".mp4";
+    String date=new SimpleDateFormat("dd, MM, yyyy HH-mm",Locale.ROOT).format(new Date());
+    String name="Cam Kayıt-"+date+".mp4";
     ContentValues v=new ContentValues();
     // Shared storage sanitizes colons on many devices; keep a portable disk name.
     v.put(MediaStore.MediaColumns.DISPLAY_NAME,name.replace(':','-'));v.put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4");
