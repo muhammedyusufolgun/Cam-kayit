@@ -55,7 +55,7 @@ public class MotionService extends LifecycleService {
   PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,MotionService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera)
-    .setContentTitle("Cep Guvenlik • Kamera izleme açık").setContentText(message+(DriveBackup.enabled(this)?" • Drive yedekleme açık":""))
+    .setContentTitle("Cep Guvenlik • Kamera izleme açık").setContentText(message)
     .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
     .setVisibility(Notification.VISIBILITY_PUBLIC)
     .addAction(new Notification.Action.Builder(null,"Durdur",stop).build()).build();
@@ -256,7 +256,7 @@ public class MotionService extends LifecycleService {
    try{if(descriptor!=null)descriptor.close();}catch(Exception ignored){}
    descriptor=null;recording=null;finalizing=false;output=null;
    if(uri!=null){
-    try{if(keep){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);if(getContentResolver().update(uri,v,null,null)>0)try{DriveBackup.queue(MotionService.this,uri);}catch(RuntimeException ex){Log.w("CepGuvenlik","Drive backup queue failed",ex);}}
+    try{if(keep){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(uri,v,null,null);}
      else getContentResolver().delete(uri,null,null);
     }catch(Exception e){status="Dosya işlemi başarısız";}
    }

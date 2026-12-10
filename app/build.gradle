@@ -6,8 +6,8 @@ android {
   applicationId 'com.olgun.cepguvenlik'
   minSdk 29
   targetSdk 35
-  versionCode 19
-  versionName '2.8'
+  versionCode 20
+  versionName '2.9'
  }
  compileOptions {
   sourceCompatibility JavaVersion.VERSION_17
@@ -21,6 +21,4 @@ dependencies {
  implementation 'androidx.lifecycle:lifecycle-service:2.8.7'
  implementation 'androidx.media3:media3-exoplayer:1.6.1'
  implementation 'androidx.media3:media3-ui:1.6.1'
- implementation 'com.google.android.gms:play-services-auth:22.0.0'
- implementation 'androidx.work:work-runtime:2.10.0'
 }
