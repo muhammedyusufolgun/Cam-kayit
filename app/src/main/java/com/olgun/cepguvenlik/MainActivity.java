@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
   if(!headerPressed||this.closed||isFinishing())return;
   headerPressed=false;
   archiveHeader.setPressed(false);
-  archiveHeader.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+  pulseArchiveHeader(archiveHeader);
   confirmDeleteAll();
  };
  private boolean deleting=false;
@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
     info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK,"Tüm kayıtları yönet"));
    }
    @Override public boolean performAccessibilityAction(View host,int action,Bundle args){
-    if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK){host.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);confirmDeleteAll();return true;}
+    if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK){pulseArchiveHeader(host);confirmDeleteAll();return true;}
     return super.performAccessibilityAction(host,action,args);
    }
   });
@@ -156,6 +156,20 @@ public class MainActivity extends Activity {
     android.content.ClipboardManager cb=getSystemService(android.content.ClipboardManager.class);
     if(cb!=null)cb.setPrimaryClip(ClipData.newPlainText("Cep Guvenlik hata bilgisi",report));
    }).show();
+ }
+ private void pulseArchiveHeader(View fallback){
+  try{
+   Vibrator vibrator;
+   if(Build.VERSION.SDK_INT>=31){
+    VibratorManager manager=getSystemService(VibratorManager.class);
+    vibrator=manager!=null?manager.getDefaultVibrator():null;
+   }else vibrator=getSystemService(Vibrator.class);
+   if(vibrator!=null&&vibrator.hasVibrator()){
+    vibrator.vibrate(VibrationEffect.createOneShot(45,VibrationEffect.DEFAULT_AMPLITUDE));
+    return;
+   }
+  }catch(RuntimeException ex){Log.w("CepGuvenlik","Short vibration unavailable",ex);}
+  if(fallback!=null)fallback.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
  }
  private void cancelArchiveHold(){headerPressed=false;handler.removeCallbacks(archiveHold);if(archiveHeader!=null)archiveHeader.setPressed(false);}
  private void askStart(){
