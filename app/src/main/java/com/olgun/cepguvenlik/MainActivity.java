@@ -371,7 +371,10 @@ public class MainActivity extends Activity {
    .setMessage("Bundan sonra çekilecek videolar, seçtiğiniz Google hesabı ve klasöre otomatik yüklenir. Aktarım görünür bildirimle yapılır. Yalnızca izinli alanlarda kullanın. İstediğinizde ayarlardan kapatabilirsiniz.")
    .setNegativeButton("Vazgeç",null).setPositiveButton("Google hesabını yetkilendir",(dialog,which)->{
     pendingDriveAddress=address;createDriveFolder=create;
-    com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(create?DriveBackup.request():DriveBackup.folderRequest(DriveBackup.id(address)))
+    com.google.android.gms.auth.api.identity.AuthorizationRequest request;
+    try{request=create?DriveBackup.request():DriveBackup.folderRequest(DriveBackup.id(address));}
+    catch(RuntimeException ex){pendingDriveAddress=null;new AlertDialog.Builder(this).setTitle("Klasör seçimi kullanılamıyor").setMessage("Google klasör seçimi bu kütüphanede desteklenmiyor. Ayarlardan yeni yedek klasörü oluşturabilirsiniz.").setPositiveButton("Kapat",null).show();return;}
+    com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(request)
      .addOnSuccessListener(result->{
       if(isFinishing()||isDestroyed())return;
       if(result.hasResolution()){

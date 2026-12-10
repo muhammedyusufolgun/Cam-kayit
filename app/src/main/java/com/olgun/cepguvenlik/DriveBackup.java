@@ -33,8 +33,12 @@ public final class DriveBackup {
    .setOptOutIncludingGrantedScopes(true)
    .setPrompt(AuthorizationRequest.Prompt.CONSENT|AuthorizationRequest.Prompt.SELECT_ACCOUNT)
    .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_OAUTH_TRIGGER,"true")
-   .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_ALLOW_FOLDER_SELECTION,"true")
    .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_MIMETYPES,"application/vnd.google-apps.folder");
+  // Folder selection was added after older SDK releases. Resolve the documented
+  // enum at runtime so a missing SDK feature fails closed, without breaking APK compilation.
+  try{
+   builder.addResourceParameter(AuthorizationRequest.ResourceParameter.valueOf("PICKER_ALLOW_FOLDER_SELECTION"),"true");
+  }catch(IllegalArgumentException ex){throw new IllegalStateException("Bu Google kütüphanesi klasör seçimini desteklemiyor.",ex);}
   if(!folderId.isEmpty())builder.addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_FILE_IDS,folderId);
   return builder.build();
  }
