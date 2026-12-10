@@ -1,0 +1,175 @@
+package com.olgun.cepguvenlik;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.provider.MediaStore;
+import android.util.Size;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+
+public class MainActivity extends Activity {
+ public static volatile boolean uiVisible;
+ private final Handler handler=new Handler(Looper.getMainLooper());
+ private LinearLayout records;
+ private ImageView front,back;
+ private TextView status;
+ private Button toggle;
+ private Spinner selector;
+ private Uri exportUri;
+ private String listKey="";
+ private long observed=-1;
+ private final int BLUE=0xff90caf9, RED=0xffe53935;
+ private final Runnable poll=new Runnable(){public void run(){
+  updateStatus();if(observed!=MotionService.revision){observed=MotionService.revision;refresh();}
+  handler.postDelayed(this,300);
+ }};
+ private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+ private TextView label(String text,int size,int color,boolean bold){
+  TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(color);
+  if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;
+ }
+ private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+ private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+ private Button button(String text,int color){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextColor(color==RED?Color.WHITE:Color.BLACK);b.setBackground(shape(color,12));return b;}
+ @Override public void onCreate(Bundle state){
+  super.onCreate(state);
+  getWindow().setStatusBarColor(Color.WHITE);getWindow().setNavigationBarColor(Color.WHITE);
+  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(Color.WHITE);
+  scroll.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(0,insets.getSystemWindowInsetTop(),0,insets.getSystemWindowInsetBottom());return insets;});
+  LinearLayout root=vertical();scroll.addView(root);
+  LinearLayout previews=new LinearLayout(this);previews.setOrientation(LinearLayout.HORIZONTAL);previews.setBackgroundColor(0xffe5e7eb);
+  front=preview(previews,"Ön kamera");back=preview(previews,"Arka kamera");root.addView(previews);
+  TextView header=label("Cep Güvenlik Kaydı",20,Color.WHITE,true);header.setGravity(Gravity.CENTER);header.setBackgroundColor(Color.BLACK);
+  root.addView(header,new LinearLayout.LayoutParams(-1,dp(44)));
+  Space space=new Space(this);root.addView(space,new LinearLayout.LayoutParams(1,dp(20)));
+  records=vertical();records.setPadding(dp(5),0,dp(5),0);root.addView(records);
+  TextView signature=label("Muhammed Yusuf OLGUN",12,0xffbfc3c7,false);signature.setGravity(Gravity.CENTER);
+  LinearLayout.LayoutParams sign=new LinearLayout.LayoutParams(-1,-2);sign.topMargin=dp(16);sign.bottomMargin=dp(10);root.addView(signature,sign);
+  status=label("İzleme kapalı",13,0xff334155,false);status.setGravity(Gravity.CENTER);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
+  selector=new Spinner(this);
+  ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Ön ve arka kamera","Yalnızca ön kamera","Yalnızca arka kamera"});
+  selector.setAdapter(adapter);root.addView(selector,new LinearLayout.LayoutParams(-1,dp(48)));
+  toggle=button("İzlemeyi başlat",BLUE);
+  LinearLayout.LayoutParams ctl=new LinearLayout.LayoutParams(-1,dp(46));ctl.setMargins(dp(12),dp(4),dp(12),dp(8));root.addView(toggle,ctl);
+  toggle.setOnClickListener(v->{if(MotionService.running){startService(new Intent(this,MotionService.class).setAction(MotionService.STOP));}else askStart();});
+  TextView info=label("Yalnızca izinli alanlarda kullanın. İzleme açıkken kamera bildirimi görünür; kayıtlar cihazda saklanır.",12,0xff64748b,false);info.setPadding(dp(12),dp(4),dp(12),dp(12));root.addView(info);
+  setContentView(scroll);
+  MotionService.channel(this);
+ }
+ private ImageView preview(LinearLayout parent,String title){
+  LinearLayout box=vertical();TextView caption=label(title,12,0xff334155,true);caption.setGravity(Gravity.CENTER);box.addView(caption);
+  ImageView iv=new ImageView(this);iv.setScaleType(ImageView.ScaleType.FIT_CENTER);iv.setBackgroundColor(0xff20252a);iv.setContentDescription(title);
+  box.addView(iv,new LinearLayout.LayoutParams(-1,dp(128)));parent.addView(box,new LinearLayout.LayoutParams(0,-2,1));return iv;
+ }
+ private void askStart(){
+  new AlertDialog.Builder(this).setTitle("Kamera izlemeyi başlat")
+   .setMessage("Seçilen kameralar hareketi sürekli analiz eder, hareket olduğunda sessiz MP4 dosyası kaydeder. Ana ekrana dönseniz bile görünür bildirimle devam eder. Yalnızca izinli alanlarda kullanın.")
+   .setNegativeButton("İptal",null).setPositiveButton("Başlat",(d,w)->permissions()).show();
+ }
+ private void permissions(){
+  ArrayList<String> required=new ArrayList<>();
+  if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)required.add(Manifest.permission.CAMERA);
+  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)required.add(Manifest.permission.POST_NOTIFICATIONS);
+  if(!required.isEmpty()){requestPermissions(required.toArray(new String[0]),11);return;}
+  begin();
+ }
+ @Override public void onRequestPermissionsResult(int request,String[] p,int[] result){
+  super.onRequestPermissionsResult(request,p,result);
+  if(request==11){for(int g:result)if(g!=PackageManager.PERMISSION_GRANTED){toast("Kamera ve görünür bildirim izni gereklidir.");return;}if(result.length>0)begin();}
+ }
+ private void begin(){
+  if(!MotionService.visibleNotification(this)){toast("Kamera izleme bildirimini ayarlardan açın.");return;}
+  String[] mode={"both","front","back"};
+  Intent i=new Intent(this,MotionService.class).putExtra("mode",mode[selector.getSelectedItemPosition()]);
+  try{startForegroundService(i);}catch(Exception e){toast("İzleme başlatılamadı.");}
+ }
+ private void updateStatus(){
+  boolean running=MotionService.running;toggle.setText(running?"İzlemeyi durdur":"İzlemeyi başlat");selector.setEnabled(!running);
+  status.setText(MotionService.status);
+  front.setImageBitmap(MotionService.frontFrame);back.setImageBitmap(MotionService.backFrame);
+ }
+ @Override protected void onResume(){super.onResume();uiVisible=true;refresh();handler.removeCallbacks(poll);handler.post(poll);}
+ @Override protected void onPause(){uiVisible=false;handler.removeCallbacks(poll);super.onPause();}
+ private static final class Clip{
+  final Uri uri;final String name;
+  Clip(Uri u,String n){uri=u;name=n;}
+ }
+ private void refresh(){
+  ArrayList<Clip> clips=new ArrayList<>();StringBuilder key=new StringBuilder();
+  Uri collection=MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+  try(Cursor c=getContentResolver().query(collection,new String[]{"_id","_display_name"},
+      "relative_path=? AND mime_type=? AND is_pending=0",new String[]{MotionService.PATH,"video/mp4"},"date_added DESC, _id DESC")){
+   if(c!=null)while(c.moveToNext()){
+    long id=c.getLong(0);String name=c.getString(1);
+    if(name!=null&&(name.startsWith("ÖnCam Kayıt-")||name.startsWith("ArkaCam Kayıt-"))){
+     clips.add(new Clip(ContentUris.withAppendedId(collection,id),name));key.append(id).append(':').append(name).append(';');
+    }
+   }
+  }catch(Exception e){toast("Kayıtlar okunamadı.");}
+  if(key.toString().equals(listKey)&&records.getChildCount()>0)return;
+  listKey=key.toString();records.removeAllViews();
+  if(clips.isEmpty()){TextView t=label("Henüz kayıt yok.",14,0xff777777,false);t.setGravity(Gravity.CENTER);records.addView(t);return;}
+  int number=1;
+  for(Clip clip:clips){
+   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(7),dp(2),dp(7));
+   TextView n=label(String.valueOf(number++),14,Color.BLACK,true);n.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);row.addView(n,new LinearLayout.LayoutParams(dp(30),-2));
+   ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);thumb.setImageResource(android.R.drawable.ic_media_play);
+   try{Bitmap b=getContentResolver().loadThumbnail(clip.uri,new Size(16,16),null);thumb.setImageBitmap(b);}catch(Exception ignored){}
+   LinearLayout.LayoutParams ti=new LinearLayout.LayoutParams(16,16);ti.rightMargin=dp(9);row.addView(thumb,ti);
+   String title=clip.name.endsWith(".mp4")?clip.name.substring(0,clip.name.length()-4):clip.name;
+   TextView t=label(title,14,Color.BLACK,true);row.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+   row.setOnClickListener(v->startActivity(new Intent(this,PlayerActivity.class).setData(clip.uri)));
+   row.setOnLongClickListener(v->{vibrate();menu(clip);return true;});
+   records.addView(row,new LinearLayout.LayoutParams(-1,-2));View line=new View(this);line.setBackgroundColor(0xffe5e7eb);records.addView(line,new LinearLayout.LayoutParams(-1,1));
+  }
+ }
+ private void vibrate(){
+  Vibrator v=(Vibrator)getSystemService(VIBRATOR_SERVICE);if(v!=null&&v.hasVibrator())v.vibrate(VibrationEffect.createOneShot(2000,VibrationEffect.DEFAULT_AMPLITUDE));
+ }
+ private void menu(Clip clip){
+  LinearLayout row=new LinearLayout(this);row.setPadding(dp(16),dp(16),dp(16),dp(16));row.setGravity(Gravity.CENTER);
+  Button share=button("Paylaş",BLUE),delete=button("Sil",RED);
+  LinearLayout.LayoutParams a=new LinearLayout.LayoutParams(0,dp(48),1);a.rightMargin=dp(8);row.addView(share,a);
+  row.addView(delete,new LinearLayout.LayoutParams(0,dp(48),1));
+  AlertDialog dialog=new AlertDialog.Builder(this).setView(row).create();
+  share.setOnClickListener(v->{dialog.dismiss();shareOptions(clip);});delete.setOnClickListener(v->{dialog.dismiss();confirmDelete(clip);});dialog.show();
+ }
+ private void shareOptions(Clip clip){
+  new AlertDialog.Builder(this).setTitle("Paylaş").setItems(new String[]{"WhatsApp, Drive ve diğer uygulamalar","Kaydet"},(d,which)->{
+   if(which==0){Intent i=new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM,clip.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);i.setClipData(ClipData.newUri(getContentResolver(),clip.name,clip.uri));startActivity(Intent.createChooser(i,"Paylaş"));}
+   else {exportUri=clip.uri;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(Intent.EXTRA_TITLE,clip.name);startActivityForResult(i,21);}
+  }).show();
+ }
+ @Override protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);
+  if(request==21&&result==RESULT_OK&&data!=null&&data.getData()!=null&&exportUri!=null){
+   Uri src=exportUri,dst=data.getData();exportUri=null;
+   if(src.equals(dst)){toast("Aynı dosyanın üzerine yazılamaz.");return;}
+   new Thread(()->{
+    try(InputStream in=getContentResolver().openInputStream(src);OutputStream out=getContentResolver().openOutputStream(dst,"w")){
+     if(in==null||out==null)throw new IOException();byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);runOnUiThread(()->toast("Kaydedildi."));
+    }catch(Exception e){runOnUiThread(()->toast("Kopyalama başarısız."));}
+   }).start();
+  }
+ }
+ private void confirmDelete(Clip c){
+  new AlertDialog.Builder(this).setTitle("Kaydı sil?").setMessage(c.name).setNegativeButton("Vazgeç",null).setPositiveButton("Devam",(d,w)->
+   new AlertDialog.Builder(this).setTitle("Kesin olarak sil?").setMessage("Dosya telefon hafızasından da silinecek.").setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(dd,ww)->{
+    try{int count=getContentResolver().delete(c.uri,null,null);if(count>0){MotionService.revision++;refresh();toast("Kayıt silindi.");}else toast("Dosya bulunamadı.");}
+    catch(Exception e){toast("Dosya silinemedi.");}
+   }).show()).show();
+ }
+ private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+}
