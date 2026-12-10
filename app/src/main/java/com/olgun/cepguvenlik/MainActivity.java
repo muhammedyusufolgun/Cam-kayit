@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
  }
  private void askStart(){
   new AlertDialog.Builder(this).setTitle("Kamera izlemeyi başlat")
-   .setMessage("Seçilen kameralar hareketi sürekli analiz eder, hareket olduğunda sessiz MP4 dosyası kaydeder. Ana ekrana dönseniz bile görünür bildirimle devam eder. Yalnızca izinli alanlarda kullanın.")
+   .setMessage("5 saniyelik geri sayımdan sonra seçilen kameralar hareketi sürekli analiz eder, hareket olduğunda sessiz MP4 dosyası kaydeder. Ana ekrana dönseniz bile görünür bildirimle devam eder. Yalnızca izinli alanlarda kullanın.")
    .setNegativeButton("İptal",null).setPositiveButton("Başlat",(d,w)->permissions()).show();
  }
  private void permissions(){
@@ -96,7 +96,8 @@ public class MainActivity extends Activity {
   try{startForegroundService(i);}catch(Exception e){toast("İzleme başlatılamadı.");}
  }
  private void updateStatus(){
-  boolean running=MotionService.running;toggle.setText(running?"İzlemeyi durdur":"İzlemeyi başlat");selector.setEnabled(!running);
+  boolean running=MotionService.running;int remaining=MotionService.countdownSeconds;
+  toggle.setText(remaining>0?"İptal ("+remaining+" sn)":running?"İzlemeyi durdur":"İzlemeyi başlat");selector.setEnabled(!running);
   status.setText(MotionService.status);
   front.setImageBitmap(MotionService.frontFrame);back.setImageBitmap(MotionService.backFrame);
  }

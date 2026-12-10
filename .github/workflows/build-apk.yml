@@ -22,6 +22,11 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - name: Test motion recording policy
+        run: |
+          mkdir -p /tmp/motion-tests
+          javac -d /tmp/motion-tests app/src/main/java/com/olgun/cepguvenlik/MotionDetector.java app/src/main/java/com/olgun/cepguvenlik/MotionWindow.java tests/MotionPolicyTest.java
+          java -cp /tmp/motion-tests MotionPolicyTest
       - name: Build Android APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Prepare APK

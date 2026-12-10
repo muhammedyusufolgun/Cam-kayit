@@ -35,6 +35,9 @@ public class MotionService extends LifecycleService {
  private OrientationEventListener orientation;
  private int rotation=Surface.ROTATION_0;
  private boolean stopping=false, destroyed=false;
+ public static volatile int countdownSeconds=0;
+ private long countdownDeadline;
+ private String selectedMode;
 
  public static void channel(Context c) {
   NotificationManager nm=c.getSystemService(NotificationManager.class);
@@ -58,6 +61,26 @@ public class MotionService extends LifecycleService {
   status=s;
   if(running && !destroyed) getSystemService(NotificationManager.class).notify(41,notice(s));
  }
+ private final Runnable countdown=new Runnable(){public void run(){
+  if(!running||stopping||destroyed)return;
+  long remaining=countdownDeadline-SystemClock.elapsedRealtime();
+  if(remaining>0){
+   countdownSeconds=(int)((remaining+999)/1000);
+   report("İzleme başlayacak: "+countdownSeconds+" sn");
+   main.postDelayed(this,Math.max(1,remaining-(countdownSeconds-1L)*1000));
+   return;
+  }
+  countdownSeconds=0;
+  report("Kameralar hazırlanıyor");
+  try {
+   ListenableFuture<ProcessCameraProvider> future=ProcessCameraProvider.getInstance(MotionService.this);
+   future.addListener(()->{
+    if(stopping||destroyed)return;
+    try{provider=future.get();configure(selectedMode);}
+    catch(Exception e){fail("Kamera açılamadı: "+e.getClass().getSimpleName());}
+   },ContextCompat.getMainExecutor(MotionService.this));
+  }catch(Exception e){fail("Kamera açılamadı");}
+ }};
  private final Runnable guard=new Runnable() {public void run(){
   if(!running || stopping) return;
   if(!visibleNotification(MotionService.this) || ContextCompat.checkSelfPermission(MotionService.this,android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestStop();return;}
@@ -69,13 +92,13 @@ public class MotionService extends LifecycleService {
   if(running)return START_NOT_STICKY;
   if(!visibleNotification(this)){stopSelf();return START_NOT_STICKY;}
   try {
-   if(Build.VERSION.SDK_INT>=30) startForeground(41,notice("Kameralar hazırlanıyor"),ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
-   else startForeground(41,notice("Kameralar hazırlanıyor"));
+   if(Build.VERSION.SDK_INT>=30) startForeground(41,notice("İzleme başlayacak: 5 sn"),ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+   else startForeground(41,notice("İzleme başlayacak: 5 sn"));
   } catch(Exception e){status="Kamera izleme başlatılamadı";stopSelf();return START_NOT_STICKY;}
-  running=true; stopping=false; status="Kameralar hazırlanıyor";
+  running=true; stopping=false; countdownSeconds=5; status="İzleme başlayacak: 5 sn";
   String mode=intent.getStringExtra("mode");
   if(mode==null)mode="both";
-  final String selected=mode;
+  selectedMode=mode;
   try {
    wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"CepGuvenlik:active-monitor");
    wake.acquire();
@@ -85,12 +108,8 @@ public class MotionService extends LifecycleService {
     if(next!=rotation){rotation=next; for(Feed f:feeds) f.video.setTargetRotation(next);}
    }};
    if(orientation.canDetectOrientation())orientation.enable();
-   ListenableFuture<ProcessCameraProvider> future=ProcessCameraProvider.getInstance(this);
-   future.addListener(()->{
-    if(stopping||destroyed)return;
-    try {provider=future.get(); configure(selected);}
-    catch(Exception e){fail("Kamera açılamadı: "+e.getClass().getSimpleName());}
-   },ContextCompat.getMainExecutor(this));
+   countdownDeadline=SystemClock.elapsedRealtime()+5000;
+   main.post(countdown);
    main.postDelayed(guard,1000);
   }catch(Exception e){fail("İzleme başlatılamadı");}
   return START_NOT_STICKY;
@@ -141,7 +160,8 @@ public class MotionService extends LifecycleService {
   Recording recording;
   Uri output;
   ParcelFileDescriptor descriptor;
-  long lastSample=0,lastMotion=0,retryAfter=0;
+  long lastSample=0,retryAfter=0,firstFrameAt=-1;
+  final MotionWindow motionWindow=new MotionWindow();
   boolean finalizing=false;
   Feed(boolean front){
    this.front=front;
@@ -166,7 +186,11 @@ public class MotionService extends LifecycleService {
      int idx=(y*h/24)*stride+(x*w/32)*pixel;
      data[y*32+x]=idx<buf.limit()?buf.get(idx)&255:0;
     }
-    boolean motion=detector.update(data);
+    // Let exposure settle and establish a fresh baseline; never record startup changes.
+    if(firstFrameAt<0)firstFrameAt=now;
+    boolean warming=now-firstFrameAt<1200;
+    if(warming)detector.baseline(data);
+    int evidence=warming?0:detector.update(data);
     if(MainActivity.uiVisible){
      int[] colors=new int[160*120];
      for(int y=0;y<120;y++)for(int x=0;x<160;x++){
@@ -179,13 +203,14 @@ public class MotionService extends LifecycleService {
      Bitmap preview=Bitmap.createBitmap(raw,0,0,raw.getWidth(),raw.getHeight(),m,true);
      if(front)frontFrame=preview;else backFrame=preview;
     }
-    main.post(()->sample(motion,now));
+    main.post(()->sample(evidence,now));
    }catch(Exception ignored){}finally{img.close();}
   }
-  void sample(boolean motion,long now){
+  void sample(int evidence,long now){
    if(stopping||destroyed||!feeds.contains(this))return;
-   if(motion){lastMotion=now;if(recording==null && !finalizing && now>=retryAfter)begin();}
-   else if(recording!=null&&!finalizing&&now-lastMotion>=2000)end();
+   int action=motionWindow.sample(evidence,now,recording!=null,finalizing);
+   if(action==MotionWindow.START && now>=retryAfter)begin();
+   else if(action==MotionWindow.STOP)end();
   }
   void begin(){
    try{
@@ -230,7 +255,7 @@ public class MotionService extends LifecycleService {
  }
  private void requestStop(){
   if(stopping)return;
-  stopping=true;main.removeCallbacks(guard);
+  stopping=true;countdownSeconds=0;main.removeCallbacks(countdown);main.removeCallbacks(guard);
   for(Feed f:feeds)f.end();
   completeStopIfReady();
  }
@@ -245,7 +270,7 @@ public class MotionService extends LifecycleService {
   if(!destroyed)stopSelf();
  }
  @Override public void onDestroy(){
-  destroyed=true;main.removeCallbacks(guard);
+  destroyed=true;countdownSeconds=0;main.removeCallbacks(countdown);main.removeCallbacks(guard);
   if(orientation!=null)orientation.disable();
   if(wake!=null&&wake.isHeld())wake.release();
   for(Feed f:feeds){try{f.end();}catch(Exception ignored){}f.release();}
