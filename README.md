@@ -34,3 +34,5 @@ JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug`. Debug APK test 
 - v2.3: Cihazdan alınan Java hata izinde doğrulanan PlayerActivity açılış NPE'si düzeltildi. PhoneWindow.getInsetsController() erken çağrısı kaldırıldı; sistem çubukları yalnızca pencereye bağlanmış View üzerinden, null ve yaşam döngüsü kontrolleriyle ayarlanır. 24 dp alt boşluk, başlık, navigasyon ve Media3 oynatıcı korunur. Android 17 fiziksel cihaz doğrulaması gerekir.
 
 - v2.4: Başlıkta üç saniyelik basılı tutma tamamlandığında ilk toplu silme onayından önce 45 ms tek titreşim uygulanır; desteklenmeyen cihazlarda sistem dokunsal uyarısı kullanılır. Çift onay ve mevcut görünüm korunur. Ağ izni veya otomatik bulut aktarımı eklenmedi.
+
+- v2.5: Görünür Drive düğmesi ile HTTPS Google Drive klasör adresi kaydetme, düzenleme, silme ve kullanıcı tarafından seçilen MP4'ü Google Drive uygulamasına onayla aktarma akışı eklendi. Klasör adresi sadece referanstır; gerçek hedef ve hesap Drive ekranında seçilir. Adres yoksa bu aktarım kapalıdır. Otomatik arka plan yüklemesi, gizli ayar, PIN veya ağ izni eklenmedi. Yerel kayıtlar korunur.
