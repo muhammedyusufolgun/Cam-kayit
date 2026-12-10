@@ -27,6 +27,25 @@ public final class DriveBackup {
  static boolean enabled(Context c){return prefs(c).getBoolean("enabled",false)&&!folder(c).isEmpty()&&!prefs(c).getString("accountId","").isEmpty();}
  static String state(Context c){return prefs(c).getString("status","Yedekleme kapalı");}
  static AuthorizationRequest request(){return AuthorizationRequest.builder().setRequestedScopes(Collections.singletonList(new Scope(SCOPE))).build();}
+ static AuthorizationRequest folderRequest(String folderId){
+  AuthorizationRequest.Builder builder=AuthorizationRequest.builder()
+   .setRequestedScopes(Collections.singletonList(new Scope(SCOPE)))
+   .setOptOutIncludingGrantedScopes(true)
+   .setPrompt(AuthorizationRequest.Prompt.CONSENT|AuthorizationRequest.Prompt.SELECT_ACCOUNT)
+   .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_OAUTH_TRIGGER,"true")
+   .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_ALLOW_FOLDER_SELECTION,"true")
+   .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_MIMETYPES,"application/vnd.google-apps.folder");
+  if(!folderId.isEmpty())builder.addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_FILE_IDS,folderId);
+  return builder.build();
+ }
+ static String signingSha1(Context c){
+  try{
+   android.content.pm.PackageInfo p=c.getPackageManager().getPackageInfo(c.getPackageName(),android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+   android.content.pm.Signature[] signatures=p.signingInfo.getApkContentsSigners();
+   byte[] digest=java.security.MessageDigest.getInstance("SHA-1").digest(signatures[0].toByteArray());
+   StringBuilder out=new StringBuilder();for(byte b:digest){if(out.length()>0)out.append(':');out.append(String.format(java.util.Locale.ROOT,"%02X",b&255));}return out.toString();
+  }catch(Exception ex){return "Okunamadı";}
+ }
  static void channel(Context c){
   NotificationManager n=c.getSystemService(NotificationManager.class);
   if(n!=null)n.createNotificationChannel(new NotificationChannel(CHANNEL,"Drive yedekleme",NotificationManager.IMPORTANCE_LOW));
