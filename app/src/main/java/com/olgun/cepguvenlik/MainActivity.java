@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
  private final Runnable poll=new Runnable(){public void run(){
   if(closed)return;
   updateStatus();if(observed!=MotionService.revision){observed=MotionService.revision;refresh();}
-  handler.postDelayed(this,500);
+  handler.postDelayed(this,MotionService.countdownSeconds>0?500:1500);
  }};
  private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private TextView label(String text,int size,int color,boolean bold){
@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
  private void cancelArchiveHold(){headerPressed=false;handler.removeCallbacks(archiveHold);if(archiveHeader!=null)archiveHeader.setPressed(false);}
  private void askStart(){
   new AlertDialog.Builder(this).setTitle("Kamera izlemeyi başlat")
-   .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi sürekli analiz eder, hareket olduğunda sessiz MP4 dosyası kaydeder. Ana ekrana dönseniz bile görünür bildirimle devam eder. Yalnızca izinli alanlarda kullanın.")
+   .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi analiz eder ve hareket olduğunda sessiz MP4 kaydeder. Pil tasarrufu için ekran kapanınca kamera tamamen kapanır; ekran açılınca görünür izleme oturumu devam eder. Ekran kapalıyken kayıt alınmaz. Yalnızca izinli alanlarda kullanın.")
    .setNegativeButton("İptal",null).setPositiveButton("Başlat",(d,w)->permissions()).show();
  }
  private void permissions(){

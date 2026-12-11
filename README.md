@@ -40,3 +40,5 @@ JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug`. Debug APK test 
 
 
 - v2.9: Drive düğmesi, klasör ayarları, OAuth, otomatik yükleme işçisi, ağ izinleri ve ilgili bağımlılıklar kaldırıldı. Önceki Drive ayarları ve aktarım bildirimi uygulama açılırken temizlenir. Yerel MP4 kayıtları ve Android genel paylaşım/kaydetme seçenekleri korunur. Daha önce Google Drive'a yüklenmiş dosyalar silinmez.
+
+- v3.0: Pil tasarruflu bekleme: ekran kapandığında kamera ve analiz akışı serbest bırakılır, varsa kayıt tamamlanır. Ekran açıldığında kullanıcı tarafından başlatılmış görünür izleme oturumu devam eder ve yeni kamera başlangıç dengelenmesi uygulanır. Ekran kapalıyken kayıt alınmaz. Süresiz PARTIAL_WAKE_LOCK ve sürekli yön sensörü kaldırıldı; kullanılmayan canlı önizleme bitmap işlemleri kaldırıldı; durağan analiz örnekleme aralığı 400 ms, hareket/kayıt sırasında 180 ms; izin/bildirim kontrolü seyrekleştirildi. Fiziksel cihazda pil ve kamera açılış gecikmesi ölçülmelidir. Yerel MP4, ön kamera, çift onay ve mevcut görünüm korunur.

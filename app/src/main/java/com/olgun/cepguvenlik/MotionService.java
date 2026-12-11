@@ -8,7 +8,7 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
 import android.util.Log;
-import android.view.OrientationEventListener;
+import android.view.WindowManager;
 import android.view.Surface;
 import androidx.camera.core.*;
 import androidx.camera.lifecycle.ProcessCameraProvider;
@@ -32,13 +32,17 @@ public class MotionService extends LifecycleService {
  private final Handler main=new Handler(Looper.getMainLooper());
  private final ArrayList<Feed> feeds=new ArrayList<>();
  private ProcessCameraProvider provider;
- private PowerManager.WakeLock wake;
- private OrientationEventListener orientation;
+ private boolean screenPaused=false, releasingForStandby=false, cameraOpening=false, receiverRegistered=false;
+ private final BroadcastReceiver screenEvents=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
+  if(!running||stopping||destroyed)return;
+  if(Intent.ACTION_SCREEN_OFF.equals(i.getAction()))enterStandby();
+  else if(Intent.ACTION_SCREEN_ON.equals(i.getAction()))leaveStandby();
+ }};
  private int rotation=Surface.ROTATION_0;
  private boolean stopping=false, destroyed=false;
  public static volatile int countdownSeconds=0;
  private long countdownDeadline;
- private String selectedMode;
+
 
  public static void channel(Context c) {
   NotificationManager nm=c.getSystemService(NotificationManager.class);
@@ -65,7 +69,7 @@ public class MotionService extends LifecycleService {
   if(running && !destroyed)try{getSystemService(NotificationManager.class).notify(41,notice(s));}catch(RuntimeException ex){Log.e("CepGuvenlik","Notification update failed",ex);main.post(()->fail("İzleme bildirimi güncellenemedi"));}
  }
  private final Runnable countdown=new Runnable(){public void run(){
-  if(!running||stopping||destroyed)return;
+  if(!running||stopping||destroyed||screenPaused)return;
   long remaining=countdownDeadline-SystemClock.elapsedRealtime();
   if(remaining>0){
    countdownSeconds=(int)((remaining+999)/1000);
@@ -74,21 +78,59 @@ public class MotionService extends LifecycleService {
    return;
   }
   countdownSeconds=0;
-  CrashDiagnostics.stage("CameraX hazırlanıyor");
-  report("Kameralar hazırlanıyor");
-  try {
-   ListenableFuture<ProcessCameraProvider> future=ProcessCameraProvider.getInstance(MotionService.this);
-   future.addListener(()->{
-    if(stopping||destroyed)return;
-    try{provider=future.get();configure(selectedMode);}
-    catch(Exception | AssertionError e){Log.e("CepGuvenlik","Camera initialization failed",e);fail("Kamera açılamadı: "+e.getClass().getSimpleName());}
-   },ContextCompat.getMainExecutor(MotionService.this));
-  }catch(Exception | AssertionError e){Log.e("CepGuvenlik","Camera provider failed",e);fail("Kamera açılamadı");}
+  openCamera();
  }};
+ private boolean interactive(){
+  PowerManager p=getSystemService(PowerManager.class);return p!=null&&p.isInteractive();
+ }
+ private void openCamera(){
+  if(!running||stopping||destroyed||screenPaused||releasingForStandby||cameraOpening||!feeds.isEmpty())return;
+  if(!interactive()){enterStandby();return;}
+  if(!visibleNotification(this)||ContextCompat.checkSelfPermission(this,android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestStop();return;}
+  CrashDiagnostics.stage("CameraX hazırlanıyor");
+  cameraOpening=true;report("Ön kamera hazırlanıyor");
+  try{
+   ListenableFuture<ProcessCameraProvider> future=ProcessCameraProvider.getInstance(this);
+   future.addListener(()->{
+    cameraOpening=false;
+    if(stopping||destroyed||!running||screenPaused||releasingForStandby)return;
+    if(!interactive()){enterStandby();return;}
+    try{provider=future.get();provider.unbindAll();single(true,null);}
+    catch(Exception | AssertionError ex){Log.e("CepGuvenlik","Camera initialization failed",ex);fail("Kamera açılamadı: "+ex.getClass().getSimpleName());}
+   },ContextCompat.getMainExecutor(this));
+  }catch(Exception | AssertionError ex){cameraOpening=false;Log.e("CepGuvenlik","Camera provider failed",ex);fail("Kamera açılamadı");}
+ }
+ private void enterStandby(){
+  if(!running||stopping||destroyed)return;
+  screenPaused=true;main.removeCallbacks(countdown);countdownSeconds=0;
+  report("Pil tasarrufu • Ekran kapalı, kamera kapalı");
+  releasingForStandby=true;
+  for(Feed f:feeds)f.end();
+  completeStandbyIfReady();
+ }
+ private void completeStandbyIfReady(){
+  if(!releasingForStandby||stopping||destroyed)return;
+  for(Feed f:feeds)if(f.recording!=null||f.finalizing)return;
+  if(provider!=null)try{provider.unbindAll();}catch(RuntimeException ex){Log.w("CepGuvenlik","Standby camera release failed",ex);fail("Kamera kapatılamadı");return;}
+  for(Feed f:feeds)f.release();feeds.clear();frontFrame=null;backFrame=null;
+  releasingForStandby=false;
+  if(!screenPaused)openCamera();
+ }
+ private void leaveStandby(){
+  if(!running||stopping||destroyed||!screenPaused)return;
+  if(!interactive())return;
+  screenPaused=false;
+  if(releasingForStandby){report("Ön kamera yeniden hazırlanıyor");return;}
+  if(SystemClock.elapsedRealtime()<countdownDeadline)main.post(countdown);
+  else openCamera();
+ }
+ private void unregisterScreenEvents(){
+  if(receiverRegistered){receiverRegistered=false;try{unregisterReceiver(screenEvents);}catch(IllegalArgumentException ignored){}}
+ }
  private final Runnable guard=new Runnable() {public void run(){
   if(!running || stopping) return;
   if(!visibleNotification(MotionService.this) || ContextCompat.checkSelfPermission(MotionService.this,android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestStop();return;}
-  main.postDelayed(this,1000);
+  main.postDelayed(this,screenPaused?15000:5000);
  }};
  @Override public int onStartCommand(Intent intent,int flags,int startId) {
   super.onStartCommand(intent,flags,startId);
@@ -101,48 +143,19 @@ public class MotionService extends LifecycleService {
    else startForeground(41,notice("İzleme başlayacak: 5 sn"));
   } catch(Exception e){Log.e("CepGuvenlik","Foreground service start failed",e);status="Kamera izleme başlatılamadı";stopSelf();return START_NOT_STICKY;}
   running=true; stopping=false; countdownSeconds=5; status="İzleme başlayacak: 5 sn";
-  String mode=intent.getStringExtra("mode");
-  if(mode==null)mode="front";
-  selectedMode=mode;
+  screenPaused=false;releasingForStandby=false;cameraOpening=false;
   try {
-   wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"CepGuvenlik:active-monitor");
-   wake.acquire();
-   orientation=new OrientationEventListener(this) {public void onOrientationChanged(int degrees){
-    if(degrees==ORIENTATION_UNKNOWN)return;
-    int next=degrees>=315||degrees<45?Surface.ROTATION_0:degrees<135?Surface.ROTATION_270:degrees<225?Surface.ROTATION_180:Surface.ROTATION_90;
-    if(next!=rotation&&!stopping&&!destroyed){rotation=next;for(Feed f:feeds)try{f.video.setTargetRotation(next);}catch(RuntimeException ex){Log.w("CepGuvenlik","Camera rotation update failed",ex);}}
-   }};
-   if(orientation.canDetectOrientation())orientation.enable();
+   IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);filter.addAction(Intent.ACTION_SCREEN_ON);
+   if(Build.VERSION.SDK_INT>=33)registerReceiver(screenEvents,filter,Context.RECEIVER_NOT_EXPORTED);
+   else registerReceiver(screenEvents,filter);
+   receiverRegistered=true;
    countdownDeadline=SystemClock.elapsedRealtime()+5000;
-   main.post(countdown);
-   main.postDelayed(guard,1000);
+   if(interactive())main.post(countdown);else enterStandby();
+   main.postDelayed(guard,5000);
   }catch(Exception e){fail("İzleme başlatılamadı");}
   return START_NOT_STICKY;
  }
  private void fail(String msg){requestStop();status=msg;}
- private void configure(String mode) throws Exception {
-  provider.unbindAll();
-  if("both".equals(mode)){
-   if(Build.VERSION.SDK_INT>=30){
-    for(List<CameraInfo> group:provider.getAvailableConcurrentCameraInfos()){
-     CameraInfo front=null,back=null;
-     for(CameraInfo i:group){if(i.getLensFacing()==CameraSelector.LENS_FACING_FRONT)front=i;else if(i.getLensFacing()==CameraSelector.LENS_FACING_BACK)back=i;}
-     if(front==null||back==null)continue;
-     Feed a=new Feed(true),b=new Feed(false);
-     try{
-      List<ConcurrentCamera.SingleCameraConfig> cfg=Arrays.asList(
-        new ConcurrentCamera.SingleCameraConfig(front.getCameraSelector(),a.group(),this),
-        new ConcurrentCamera.SingleCameraConfig(back.getCameraSelector(),b.group(),this));
-      provider.bindToLifecycle(cfg);
-      feeds.add(a);feeds.add(b);
-      report("Ön ve arka kamera izleniyor");return;
-     }catch(Exception e){provider.unbindAll();a.release();b.release();}
-    }
-   }
-   // Explicitly report fallback; never suggest unsupported cameras are being monitored.
-   single(false,"Çift kamera desteklenmiyor • yalnızca arka kamera");
-  }else single("front".equals(mode),null);
- }
  private void single(boolean front,String message)throws Exception{
   CrashDiagnostics.stage("Kamera analiz ve video akışları bağlanıyor");
   CameraSelector sel=front?CameraSelector.DEFAULT_FRONT_CAMERA:CameraSelector.DEFAULT_BACK_CAMERA;
@@ -168,6 +181,9 @@ public class MotionService extends LifecycleService {
   Uri output;
   ParcelFileDescriptor descriptor;
   long lastSample=0,retryAfter=0,firstFrameAt=-1;
+  final int[] sampleData=new int[32*24];
+  volatile boolean fastSampling=false;
+  volatile boolean released=false;
   final MotionWindow motionWindow=new MotionWindow();
   boolean finalizing=false;
   Feed(boolean front){
@@ -179,16 +195,15 @@ public class MotionService extends LifecycleService {
    video.setTargetRotation(rotation);
    analysis.setAnalyzer(worker,this::analyze);
   }
-  UseCaseGroup group(){return new UseCaseGroup.Builder().addUseCase(analysis).addUseCase(video).build();}
   void analyze(ImageProxy img){
    try{
     long now=SystemClock.elapsedRealtime();
-    if(now-lastSample<180)return;
+    if(released||now-lastSample<(fastSampling?180:400))return;
     lastSample=now;
     ImageProxy.PlaneProxy p=img.getPlanes()[0];
     ByteBuffer buf=p.getBuffer();
     int w=img.getWidth(),h=img.getHeight(),stride=p.getRowStride(),pixel=p.getPixelStride();
-    int[] data=new int[32*24];
+    int[] data=sampleData;
     for(int y=0;y<24;y++)for(int x=0;x<32;x++){
      int idx=(y*h/24)*stride+(x*w/32)*pixel;
      data[y*32+x]=idx<buf.limit()?buf.get(idx)&255:0;
@@ -198,23 +213,14 @@ public class MotionService extends LifecycleService {
     boolean warming=now-firstFrameAt<1200;
     if(warming)detector.baseline(data);
     int evidence=warming?0:detector.update(data);
-    if(MainActivity.uiVisible){
-     int[] colors=new int[160*120];
-     for(int y=0;y<120;y++)for(int x=0;x<160;x++){
-      int idx=(y*h/120)*stride+(x*w/160)*pixel;
-      int v=idx<buf.limit()?buf.get(idx)&255:0;
-      colors[y*160+x]=0xff000000|(v<<16)|(v<<8)|v;
-     }
-     Bitmap raw=Bitmap.createBitmap(colors,160,120,Bitmap.Config.ARGB_8888);
-     android.graphics.Matrix m=new android.graphics.Matrix();m.postRotate(img.getImageInfo().getRotationDegrees());
-     Bitmap preview=Bitmap.createBitmap(raw,0,0,raw.getWidth(),raw.getHeight(),m,true);
-     if(front)frontFrame=preview;else backFrame=preview;
-    }
+    // No preview is displayed; avoid bitmap allocation and rotation on every sample.
+    if(evidence>0)fastSampling=true;
     main.post(()->sample(evidence,now));
    }catch(Exception ex){Log.w("CepGuvenlik","Frame analysis failed",ex);}finally{img.close();}
   }
   void sample(int evidence,long now){
-   if(stopping||destroyed||!feeds.contains(this))return;
+   if(stopping||destroyed||screenPaused||releasingForStandby||!feeds.contains(this))return;
+   fastSampling=evidence>0||recording!=null;
    int action=motionWindow.sample(evidence,now,recording!=null,finalizing);
    try{if(action==MotionWindow.START && now>=retryAfter)begin();
    else if(action==MotionWindow.STOP)end();}catch(RuntimeException | AssertionError ex){Log.e("CepGuvenlik","Recording state failed",ex);fail("Kamera kayıt hatası");}
@@ -222,6 +228,9 @@ public class MotionService extends LifecycleService {
   void begin(){
    CrashDiagnostics.stage("MP4 kaydı başlatılıyor");
    try{
+    WindowManager wm=getSystemService(WindowManager.class);
+    if(wm!=null){rotation=wm.getDefaultDisplay().getRotation();video.setTargetRotation(rotation);}
+    fastSampling=true;
     String date=new SimpleDateFormat("dd, MM, yyyy HH-mm",Locale.ROOT).format(new Date());
     String name="Cam Kayıt-"+date+".mp4";
     ContentValues v=new ContentValues();
@@ -250,7 +259,8 @@ public class MotionService extends LifecycleService {
    cleanup(valid,saved);
    revision++;
    retryAfter=SystemClock.elapsedRealtime()+(valid?0:3000);
-   if(stopping){completeStopIfReady();}else report(valid?currentStatus():"Kayıt hatası: "+error+" • "+currentStatus());
+   fastSampling=false;
+   if(stopping){completeStopIfReady();}else if(releasingForStandby){completeStandbyIfReady();}else report(valid?currentStatus():"Kayıt hatası: "+error+" • "+currentStatus());
   }
   void cleanup(boolean keep,Uri uri){
    try{if(descriptor!=null)descriptor.close();}catch(Exception ignored){}
@@ -261,12 +271,12 @@ public class MotionService extends LifecycleService {
     }catch(Exception e){status="Dosya işlemi başarısız";}
    }
   }
-  void release(){try{analysis.clearAnalyzer();}catch(RuntimeException ex){Log.w("CepGuvenlik","Analyzer release failed",ex);}finally{worker.shutdown();}}
+  void release(){released=true;try{analysis.clearAnalyzer();}catch(RuntimeException ex){Log.w("CepGuvenlik","Analyzer release failed",ex);}finally{worker.shutdown();}}
  }
  private void requestStop(){
   CrashDiagnostics.stage("Kamera servisi durduruluyor");
   if(stopping)return;
-  stopping=true;countdownSeconds=0;main.removeCallbacks(countdown);main.removeCallbacks(guard);
+  stopping=true;countdownSeconds=0;main.removeCallbacks(countdown);main.removeCallbacks(guard);unregisterScreenEvents();
   for(Feed f:feeds)f.end();
   completeStopIfReady();
  }
@@ -275,15 +285,13 @@ public class MotionService extends LifecycleService {
   if(provider!=null)try{provider.unbindAll();}catch(RuntimeException ex){Log.w("CepGuvenlik","Camera release failed",ex);}
   for(Feed f:feeds)f.release();feeds.clear();
   running=false;frontFrame=null;backFrame=null;status="İzleme kapalı";
-  if(orientation!=null)orientation.disable();
-  if(wake!=null&&wake.isHeld())wake.release();
+  unregisterScreenEvents();
   stopForeground(STOP_FOREGROUND_REMOVE);
   if(!destroyed)stopSelf();
  }
  @Override public void onDestroy(){
   destroyed=true;countdownSeconds=0;main.removeCallbacks(countdown);main.removeCallbacks(guard);
-  if(orientation!=null)orientation.disable();
-  if(wake!=null&&wake.isHeld())wake.release();
+  unregisterScreenEvents();
   for(Feed f:feeds){try{f.end();}catch(Exception ignored){}f.release();}
   if(provider!=null)try{provider.unbindAll();}catch(RuntimeException ex){Log.w("CepGuvenlik","Camera release failed",ex);}
   running=false;frontFrame=null;backFrame=null;
