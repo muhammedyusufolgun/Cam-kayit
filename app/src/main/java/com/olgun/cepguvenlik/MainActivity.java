@@ -118,7 +118,10 @@ public class MainActivity extends Activity {
   toggle=button("İzlemeyi başlat",BLUE);
   LinearLayout.LayoutParams ctl=new LinearLayout.LayoutParams(-1,dp(46));ctl.setMargins(dp(12),dp(4),dp(12),dp(8));root.addView(toggle,ctl);
   toggle.setOnClickListener(v->{if(MotionService.running){startService(new Intent(this,MotionService.class).setAction(MotionService.STOP));}else askStart();});
-  TextView info=label("Ön kamera hareketleri kaydeder. İzleme bildirimi görünür; yalnızca izinli alanlarda kullanın.",12,0xff64748b,false);info.setPadding(dp(12),dp(4),dp(12),dp(12));root.addView(info);
+  Button events=button("Güvenlik olay günlüğü",0xffe2e8f0);
+  LinearLayout.LayoutParams eventLayout=new LinearLayout.LayoutParams(-1,dp(42));eventLayout.setMargins(dp(12),0,dp(12),dp(8));root.addView(events,eventLayout);
+  events.setOnClickListener(v->showJournal());
+  TextView info=label("Ön kamera hareketleri kaydeder; ekran ve kilit olaylarının zamanları yerel günlüğe yazılır. İzleme bildirimi görünür; yalnızca izinli alanlarda kullanın.",12,0xff64748b,false);info.setPadding(dp(12),dp(4),dp(12),dp(12));root.addView(info);
   TextView signature=label("Muhammed Yusuf OLGUN",12,0xffbfc3c7,false);signature.setGravity(Gravity.CENTER);
   screen.addView(signature,new LinearLayout.LayoutParams(-1,dp(24)));
   setContentView(screen);screen.requestApplyInsets();
@@ -184,9 +187,25 @@ public class MainActivity extends Activity {
   if(fallback!=null)fallback.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
  }
  private void cancelArchiveHold(){headerPressed=false;handler.removeCallbacks(archiveHold);if(archiveHeader!=null)archiveHeader.setPressed(false);}
+ private void showJournal(){
+  String[] entries=SecurityJournal.entries(this);
+  AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Güvenlik olay günlüğü");
+  if(entries.length==0)builder.setMessage("Henüz olay yok. İzleme başlatıldığında ekran ve kamera olayları kaydedilir.");
+  else builder.setItems(entries,(dialog,which)->new AlertDialog.Builder(this).setTitle("Olay bilgisi").setMessage(entries[which]).setPositiveButton("Kapat",null).show());
+  builder.setNegativeButton("Kapat",null).setNeutralButton("Yenile",(dialog,which)->showJournal());
+  if(!MotionService.running&&entries.length>0)builder.setPositiveButton("Günlüğü temizle",(dialog,which)->{
+   new AlertDialog.Builder(this).setTitle("Olay günlüğü silinsin mi?")
+    .setMessage("Yalnızca olay geçmişi silinir; MP4 kayıtları korunur.")
+    .setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(di,wh)->{
+     if(MotionService.running){toast("Önce izlemeyi durdurun.");return;}
+     SecurityJournal.clear(this);toast("Olay günlüğü temizlendi.");
+    }).show();
+  });
+  builder.show();
+ }
  private void askStart(){
   new AlertDialog.Builder(this).setTitle("Kamera izlemeyi başlat")
-   .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi analiz eder ve hareket olduğunda sessiz MP4 kaydeder. Pil tasarrufu için ekran kapanınca kamera tamamen kapanır; ekran açılınca görünür izleme oturumu devam eder. Ekran kapalıyken kayıt alınmaz. Yalnızca izinli alanlarda kullanın.")
+   .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi analiz eder ve hareket olduğunda sessiz MP4 kaydeder. Pil tasarrufu için ekran kapanınca kamera tamamen kapanır; ekran açılınca görünür izleme oturumu devam eder. Ekran kapalıyken görüntü kaydı alınmaz. İzleme oturumunda ekran açılma/kapanma, kilit ekranı geçişi ve kamera kayıt zamanları yerel olay günlüğüne yazılır. Ekran içeriği ve diğer uygulamalar izlenmez. Yalnızca izinli alanlarda kullanın.")
    .setNegativeButton("İptal",null).setPositiveButton("Başlat",(d,w)->permissions()).show();
  }
  private ArrayList<String> missingPermissions(){

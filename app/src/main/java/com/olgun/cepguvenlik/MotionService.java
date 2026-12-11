@@ -33,10 +33,26 @@ public class MotionService extends LifecycleService {
  private final ArrayList<Feed> feeds=new ArrayList<>();
  private ProcessCameraProvider provider;
  private boolean screenPaused=false, releasingForStandby=false, cameraOpening=false, receiverRegistered=false;
+ private boolean journalActive=false;
+ private long screenOnSince=-1;
+ private void journal(String event,String detail){if(journalActive)SecurityJournal.add(this,event,detail);}
+ private void closeScreenInterval(){
+  if(screenOnSince>=0){journal("Ekran açık kalma süresi",SecurityJournal.duration(SystemClock.elapsedRealtime()-screenOnSince));screenOnSince=-1;}
+ }
+ private void closeJournal(){
+  if(!journalActive)return;
+  closeScreenInterval();journal("İzleme sona erdi","");journalActive=false;
+ }
  private final BroadcastReceiver screenEvents=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
   if(!running||stopping||destroyed)return;
-  if(Intent.ACTION_SCREEN_OFF.equals(i.getAction()))enterStandby();
-  else if(Intent.ACTION_SCREEN_ON.equals(i.getAction()))leaveStandby();
+  if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){
+   if(!screenPaused){journal("Ekran kapandı","");closeScreenInterval();}
+   enterStandby();
+  }else if(Intent.ACTION_SCREEN_ON.equals(i.getAction())){
+   if(screenPaused){screenOnSince=SystemClock.elapsedRealtime();journal("Ekran açıldı","");}
+   leaveStandby();
+  }else if(Intent.ACTION_USER_PRESENT.equals(i.getAction()))journal("Kilit ekranı geçildi","Sistem bildirimi");
+
  }};
  private int rotation=Surface.ROTATION_0;
  private boolean stopping=false, destroyed=false;
@@ -59,7 +75,7 @@ public class MotionService extends LifecycleService {
   PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,MotionService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera)
-    .setContentTitle("Cep Guvenlik • Kamera izleme açık").setContentText(message)
+    .setContentTitle("Cep Guvenlik • Kamera ve olay günlüğü açık").setContentText(message)
     .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
     .setVisibility(Notification.VISIBILITY_PUBLIC)
     .addAction(new Notification.Action.Builder(null,"Durdur",stop).build()).build();
@@ -144,8 +160,10 @@ public class MotionService extends LifecycleService {
   } catch(Exception e){Log.e("CepGuvenlik","Foreground service start failed",e);status="Kamera izleme başlatılamadı";stopSelf();return START_NOT_STICKY;}
   running=true; stopping=false; countdownSeconds=5; status="İzleme başlayacak: 5 sn";
   screenPaused=false;releasingForStandby=false;cameraOpening=false;
+  journalActive=true;screenOnSince=interactive()?SystemClock.elapsedRealtime():-1;
+  journal("İzleme başlatıldı",interactive()?"Ekran açık":"Ekran kapalı");
   try {
-   IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);filter.addAction(Intent.ACTION_SCREEN_ON);
+   IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);filter.addAction(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);
    if(Build.VERSION.SDK_INT>=33)registerReceiver(screenEvents,filter,Context.RECEIVER_NOT_EXPORTED);
    else registerReceiver(screenEvents,filter);
    receiverRegistered=true;
@@ -179,6 +197,7 @@ public class MotionService extends LifecycleService {
   final MotionDetector detector=new MotionDetector();
   Recording recording;
   Uri output;
+  String clipName;
   ParcelFileDescriptor descriptor;
   long lastSample=0,retryAfter=0,firstFrameAt=-1;
   final int[] sampleData=new int[32*24];
@@ -233,6 +252,7 @@ public class MotionService extends LifecycleService {
     fastSampling=true;
     String date=new SimpleDateFormat("dd, MM, yyyy HH-mm",Locale.ROOT).format(new Date());
     String name="Cam Kayıt-"+date+".mp4";
+    clipName=name;
     ContentValues v=new ContentValues();
     // Shared storage sanitizes colons on many devices; keep a portable disk name.
     v.put(MediaStore.MediaColumns.DISPLAY_NAME,name.replace(':','-'));v.put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4");
@@ -245,6 +265,7 @@ public class MotionService extends LifecycleService {
     final Uri saved=output;
     recording=video.getOutput().prepareRecording(MotionService.this,opts)
       .start(ContextCompat.getMainExecutor(MotionService.this),event->{
+       if(event instanceof VideoRecordEvent.Start){journal("Ön kamera kaydı başladı",name);}
        if(event instanceof VideoRecordEvent.Finalize){try{finish(saved,(VideoRecordEvent.Finalize)event);}catch(RuntimeException | AssertionError ex){Log.e("CepGuvenlik","Recording finalization failed",ex);fail("Kayıt tamamlanamadı");}}
       });
     CrashDiagnostics.stage("MP4 kaydı devam ediyor");
@@ -256,7 +277,12 @@ public class MotionService extends LifecycleService {
    CrashDiagnostics.stage("MP4 kaydı tamamlanıyor");
    int error=event.getError();
    boolean valid=event.getRecordingStats().getRecordedDurationNanos()>0 && (!event.hasError()||error==VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE||error==VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE);
+   String finishedName=clipName;
+   if(saved!=null&&valid)try(android.database.Cursor row=getContentResolver().query(saved,new String[]{MediaStore.MediaColumns.DISPLAY_NAME},null,null,null)){
+    if(row!=null&&row.moveToFirst())finishedName=row.getString(0);
+   }catch(Exception ignored){}
    cleanup(valid,saved);
+   journal(valid?"Ön kamera kaydı tamamlandı":"Ön kamera kayıt hatası",valid?finishedName+" • "+SecurityJournal.duration(event.getRecordingStats().getRecordedDurationNanos()/1000000):"Kod "+error);
    revision++;
    retryAfter=SystemClock.elapsedRealtime()+(valid?0:3000);
    fastSampling=false;
@@ -284,6 +310,7 @@ public class MotionService extends LifecycleService {
   for(Feed f:feeds)if(f.recording!=null||f.finalizing)return;
   if(provider!=null)try{provider.unbindAll();}catch(RuntimeException ex){Log.w("CepGuvenlik","Camera release failed",ex);}
   for(Feed f:feeds)f.release();feeds.clear();
+  closeJournal();
   running=false;frontFrame=null;backFrame=null;status="İzleme kapalı";
   unregisterScreenEvents();
   stopForeground(STOP_FOREGROUND_REMOVE);
@@ -294,6 +321,7 @@ public class MotionService extends LifecycleService {
   unregisterScreenEvents();
   for(Feed f:feeds){try{f.end();}catch(Exception ignored){}f.release();}
   if(provider!=null)try{provider.unbindAll();}catch(RuntimeException ex){Log.w("CepGuvenlik","Camera release failed",ex);}
+  closeJournal();
   running=false;frontFrame=null;backFrame=null;
   super.onDestroy();
  }
