@@ -25,9 +25,7 @@ public class PlayerActivity extends Activity {
  private Button playButton;
  private SeekBar progress;
  private TextView elapsed;
- private boolean play=true,dragging=false,foreground=false,failed=false,authorized=false,authPending=false;
- private android.os.CancellationSignal authentication;
- private LinearLayout playerRoot;
+ private boolean play=true,dragging=false,foreground=false,failed=false;
  private long position;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final Runnable ticker=new Runnable(){public void run(){
@@ -49,7 +47,7 @@ public class PlayerActivity extends Activity {
   CrashDiagnostics.stage("Video oynatma ekranı açılıyor");
   if(getIntent().getData()==null){finish();return;}
   if(MotionService.running){Toast.makeText(this,"Video oynatmadan önce kamera izlemeyi durdurun.",Toast.LENGTH_LONG).show();finish();return;}
-  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_SECURE);
+  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
   getWindow().setStatusBarColor(Color.WHITE);
   getWindow().setNavigationBarColor(Color.WHITE);
@@ -87,8 +85,6 @@ public class PlayerActivity extends Activity {
   progress=new SeekBar(this);progress.setEnabled(false);controls.addView(progress,new LinearLayout.LayoutParams(0,dp(44),1));
   elapsed=label("00:00 / 00:00",12,Color.BLACK,true);elapsed.setSingleLine(true);controls.addView(elapsed,new LinearLayout.LayoutParams(-2,-2));
   root.addView(controls,new LinearLayout.LayoutParams(-1,dp(48)));
-  playerRoot=root;
-  if(ArchiveGuard.enabled(this))root.setVisibility(View.INVISIBLE);
   setContentView(root);
   root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
    @Override public void onViewAttachedToWindow(View v){v.post(()->showSystemBars(v));}
@@ -128,7 +124,7 @@ public class PlayerActivity extends Activity {
   if(focus){View decor=getWindow().getDecorView();if(decor!=null)showSystemBars(decor);}
  }
  private void initialize(){
-  if(player!=null||failed||isFinishing()||video==null||(ArchiveGuard.enabled(this)&&!authorized))return;
+  if(player!=null||failed||isFinishing()||video==null)return;
   try{
    CrashDiagnostics.stage("Media3 oynatıcı hazırlanıyor");
    player=new ExoPlayer.Builder(this).build();
@@ -161,10 +157,10 @@ public class PlayerActivity extends Activity {
   try{video.setPlayer(null);}catch(RuntimeException ex){Log.w("CepGuvenlik","Detach player",ex);}
   try{old.release();}catch(RuntimeException ex){Log.w("CepGuvenlik","Release player",ex);}
  }
- @Override protected void onStart(){super.onStart();if(!ArchiveGuard.enabled(this))initialize();}
- @Override protected void onResume(){super.onResume();foreground=true;if(ArchiveGuard.enabled(this)&&!authorized&&!authPending){authPending=true;authentication=ArchiveGuard.authenticate(this,()->{authPending=false;authorized=true;playerRoot.setVisibility(View.VISIBLE);initialize();},()->{authPending=false;finish();});}handler.removeCallbacks(ticker);handler.post(ticker);}
+ @Override protected void onStart(){super.onStart();initialize();}
+ @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(ticker);handler.post(ticker);}
  @Override protected void onPause(){foreground=false;handler.removeCallbacks(ticker);if(player!=null){play=player.getPlayWhenReady();player.pause();}super.onPause();}
- @Override protected void onStop(){boolean resume=play;releasePlayer();play=resume;authorized=false;if(ArchiveGuard.enabled(this)&&playerRoot!=null)playerRoot.setVisibility(View.INVISIBLE);super.onStop();}
- @Override protected void onDestroy(){if(authentication!=null)authentication.cancel();handler.removeCallbacks(ticker);releasePlayer();super.onDestroy();}
+ @Override protected void onStop(){boolean resume=play;releasePlayer();play=resume;super.onStop();}
+ @Override protected void onDestroy(){handler.removeCallbacks(ticker);releasePlayer();super.onDestroy();}
  @Override protected void onSaveInstanceState(Bundle state){state.putLong("position",player!=null?player.getCurrentPosition():position);state.putBoolean("play",play);super.onSaveInstanceState(state);}
 }

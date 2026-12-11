@@ -27,11 +27,7 @@ public class MainActivity extends Activity {
  private final Handler handler=new Handler(Looper.getMainLooper());
  private LinearLayout records;
  private TextView status;
- private Button toggle,unlockArchive;
- private boolean archiveUnlocked=false,authPending=false;
- private CancellationSignal archiveAuth;
- private AlertDialog protectedDialog;
- private String reportExport;
+ private Button toggle;
  private LinearLayout archiveHeader;
  private boolean headerPressed=false;
  private final Runnable archiveHold=()->{
@@ -68,7 +64,6 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
   CrashDiagnostics.stage("Ana ekran açılıyor");
-  getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   getWindow().setStatusBarColor(Color.WHITE);getWindow().setNavigationBarColor(Color.WHITE);
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
   LinearLayout screen=vertical();screen.setBackgroundColor(Color.WHITE);
@@ -118,38 +113,17 @@ public class MainActivity extends Activity {
   LinearLayout root=vertical();scroll.addView(root);
   screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   Space space=new Space(this);root.addView(space,new LinearLayout.LayoutParams(1,dp(20)));
-  unlockArchive=button("Kayıtların kilidini aç",0xffe2e8f0);root.addView(unlockArchive,new LinearLayout.LayoutParams(-1,dp(42)));
-  unlockArchive.setOnClickListener(v->requireArchive(()->{}));
   records=vertical();records.setPadding(dp(5),0,dp(5),0);root.addView(records);
-  updateArchiveVisibility();
   status=label("Ön kamera • İzleme kapalı",14,0xff334155,true);status.setGravity(Gravity.CENTER);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
   toggle=button("İzlemeyi başlat",BLUE);
   LinearLayout.LayoutParams ctl=new LinearLayout.LayoutParams(-1,dp(46));ctl.setMargins(dp(12),dp(4),dp(12),dp(8));root.addView(toggle,ctl);
   toggle.setOnClickListener(v->{if(MotionService.running){startService(new Intent(this,MotionService.class).setAction(MotionService.STOP));}else askStart();});
-  Button events=button("Güvenlik olay günlüğü",0xffe2e8f0);
-  LinearLayout.LayoutParams eventLayout=new LinearLayout.LayoutParams(-1,dp(42));eventLayout.setMargins(dp(12),0,dp(12),dp(8));root.addView(events,eventLayout);
-  events.setOnClickListener(v->requireArchive(this::showJournal));
-  Button settings=button("Güvenlik ayarları",0xffe2e8f0);
-  LinearLayout.LayoutParams settingLayout=new LinearLayout.LayoutParams(-1,dp(42));settingLayout.setMargins(dp(12),0,dp(12),dp(8));root.addView(settings,settingLayout);
-  settings.setOnClickListener(v->showSecuritySettings());
-  TextView info=label("Ön kamera hareketleri kaydeder; ekran ve kilit olaylarının zamanları yerel günlüğe yazılır. İzleme bildirimi görünür; yalnızca izinli alanlarda kullanın.",12,0xff64748b,false);info.setPadding(dp(12),dp(4),dp(12),dp(12));root.addView(info);
+  TextView info=label("Ön kamera hareketleri kaydeder. İzleme bildirimi görünür; yalnızca izinli alanlarda kullanın.",12,0xff64748b,false);info.setPadding(dp(12),dp(4),dp(12),dp(12));root.addView(info);
   TextView signature=label("Muhammed Yusuf OLGUN",12,0xffbfc3c7,false);signature.setGravity(Gravity.CENTER);
   screen.addView(signature,new LinearLayout.LayoutParams(-1,dp(24)));
   setContentView(screen);screen.requestApplyInsets();
   MotionService.channel(this);
-  handler.post(()->{
-   if(closed||isFinishing()||isDestroyed())return;
-   android.content.SharedPreferences setup=getSharedPreferences("initial_permissions",MODE_PRIVATE);
-   if(!setup.getBoolean("requested",false)){
-    setup.edit().putBoolean("requested",true).apply();
-    ArrayList<String> required=missingPermissions();
-    if(!required.isEmpty()){
-     requestPermissions(required.toArray(new String[0]),12);
-     return;
-    }
-   }
-   showPreviousCrash();
-  });
+  handler.post(this::showPreviousCrash);
  }
  private void showPreviousCrash(){
   if(Build.VERSION.SDK_INT<30||closed||isFinishing())return;
@@ -198,93 +172,21 @@ public class MainActivity extends Activity {
   if(fallback!=null)fallback.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
  }
  private void cancelArchiveHold(){headerPressed=false;handler.removeCallbacks(archiveHold);if(archiveHeader!=null)archiveHeader.setPressed(false);}
- private boolean archiveAllowed(){return !ArchiveGuard.enabled(this)||archiveUnlocked;}
- private void updateArchiveVisibility(){
-  boolean allowed=archiveAllowed();
-  if(records!=null)records.setVisibility(allowed?View.VISIBLE:View.GONE);
-  if(unlockArchive!=null)unlockArchive.setVisibility(allowed?View.GONE:View.VISIBLE);
- }
- private void requireArchive(Runnable action){
-  if(archiveAllowed()){action.run();return;}
-  if(authPending)return;
-  authPending=true;
-  archiveAuth=ArchiveGuard.authenticate(this,()->{authPending=false;archiveUnlocked=true;updateArchiveVisibility();refresh();action.run();},()->{authPending=false;updateArchiveVisibility();});
- }
- private void showSecuritySettings(){
-  new AlertDialog.Builder(this).setTitle("Güvenlik ayarları")
-   .setItems(new String[]{"Hareket hassasiyeti: "+ArchiveGuard.LEVELS[ArchiveGuard.sensitivity(this)],"Biyometrik arşiv koruması: "+(ArchiveGuard.enabled(this)?"AÇIK":"KAPALI"),"Pil tasarrufu ve sensör bilgisi"},(dialog,which)->{
-    if(which==0){
-     if(MotionService.running){toast("Hassasiyeti değiştirmek için izlemeyi durdurun.");return;}
-     new AlertDialog.Builder(this).setTitle("Kamera hareket hassasiyeti").setSingleChoiceItems(ArchiveGuard.LEVELS,ArchiveGuard.sensitivity(this),(di,n)->{ArchiveGuard.setSensitivity(this,n);di.dismiss();toast("Hassasiyet: "+ArchiveGuard.LEVELS[n]);}).setNegativeButton("Vazgeç",null).show();
-    }else if(which==1){
-     if(authPending)return;
-     authPending=true;
-     archiveAuth=ArchiveGuard.authenticate(this,()->{
-      authPending=false;boolean enable=!ArchiveGuard.enabled(this);ArchiveGuard.setEnabled(this,enable);archiveUnlocked=false;updateArchiveVisibility();if(!enable)refresh();
-      toast(enable?"Arşiv koruması açıldı. Ortak klasördeki MP4 dosyaları şifrelenmez.":"Arşiv koruması kapatıldı.");
-     },()->{authPending=false;});
-    }else{
-     android.hardware.SensorManager manager=getSystemService(android.hardware.SensorManager.class);
-     boolean supported=manager!=null&&manager.getDefaultSensor(android.hardware.Sensor.TYPE_SIGNIFICANT_MOTION,true)!=null;
-     new AlertDialog.Builder(this).setTitle("Pil tasarrufu").setMessage("Önemli hareket sensörü: "+(supported?"Destekleniyor":"Desteklenmiyor")+"\nEkran kapalıyken kamera kapalıdır. Destek varsa her bekleme aralığındaki ilk önemli fiziksel hareket yerel günlüğe yazılır. Sensör hassasiyeti donanıma bağlıdır.").setPositiveButton("Kapat",null).show();
-    }
-   }).setNegativeButton("Kapat",null).show();
- }
- private void exportJournal(){
-  if(!archiveAllowed())return;
-  reportExport=SecurityJournal.csv(this);
-  Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/csv").putExtra(Intent.EXTRA_TITLE,"Guvenlik-Olay-Raporu-"+new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm",Locale.ROOT).format(new Date())+".csv");
-  try{startActivityForResult(intent,24);}catch(RuntimeException ex){reportExport=null;toast("Rapor konumu açılamadı.");}
- }
- private void showJournal(){
-  String[] entries=SecurityJournal.entries(this);
-  AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Güvenlik olay günlüğü");
-  if(!archiveAllowed())return;
-  if(entries.length==0)builder.setMessage("Henüz olay yok. İzleme başlatıldığında ekran ve kamera olayları kaydedilir.");
-  else builder.setItems(entries,(dialog,which)->{if(archiveAllowed())protectedDialog=new AlertDialog.Builder(this).setTitle("Olay bilgisi").setMessage(entries[which]).setPositiveButton("Kapat",null).show();});
-  builder.setNegativeButton("Kapat",null).setNeutralButton("CSV raporu",(dialog,which)->exportJournal());
-  if(!MotionService.running&&entries.length>0)builder.setPositiveButton("Günlüğü temizle",(dialog,which)->{
-   protectedDialog=new AlertDialog.Builder(this).setTitle("Olay günlüğü silinsin mi?")
-    .setMessage("Yalnızca olay geçmişi silinir; MP4 kayıtları korunur.")
-    .setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(di,wh)->{
-     if(!archiveAllowed()||MotionService.running){toast("Önce izlemeyi durdurun ve arşivin kilidini açın.");return;}
-     SecurityJournal.clear(this);toast("Olay günlüğü temizlendi.");
-    }).show();
-  });
-  protectedDialog=builder.show();
- }
  private void askStart(){
   new AlertDialog.Builder(this).setTitle("Kamera izlemeyi başlat")
-   .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi analiz eder ve hareket olduğunda sessiz MP4 kaydeder. Pil tasarrufu için ekran kapanınca kamera tamamen kapanır; ekran açılınca görünür izleme oturumu devam eder. Ekran kapalıyken görüntü kaydı alınmaz; desteklenen düşük güç sensörü önemli fiziksel hareketi günlüğe yazar. İzleme oturumunda ekran açılma/kapanma, kilit ekranı geçişi ve kamera kayıt zamanları yerel olay günlüğüne yazılır. Ekran içeriği ve diğer uygulamalar izlenmez. Yalnızca izinli alanlarda kullanın.")
+   .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi analiz eder ve hareket olduğunda sessiz MP4 kaydeder. Pil tasarrufu için ekran kapanınca kamera tamamen kapanır; ekran açılınca görünür izleme oturumu devam eder. Ekran kapalıyken kayıt alınmaz. Yalnızca izinli alanlarda kullanın.")
    .setNegativeButton("İptal",null).setPositiveButton("Başlat",(d,w)->permissions()).show();
  }
- private ArrayList<String> missingPermissions(){
+ private void permissions(){
   ArrayList<String> required=new ArrayList<>();
   if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)required.add(Manifest.permission.CAMERA);
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)required.add(Manifest.permission.POST_NOTIFICATIONS);
-  return required;
- }
- private void permissions(){
-  ArrayList<String> required=missingPermissions();
   if(!required.isEmpty()){requestPermissions(required.toArray(new String[0]),11);return;}
   begin();
  }
  @Override public void onRequestPermissionsResult(int request,String[] p,int[] result){
   super.onRequestPermissionsResult(request,p,result);
-  if(request==12){
-   // Setup grants permissions only; never starts camera or monitoring.
-   if(!missingPermissions().isEmpty())toast("İzleme için kamera ve bildirim izinleri gereklidir. Daha sonra Ayarlar'dan verebilirsiniz.");
-   handler.post(this::showPreviousCrash);
-   return;
-  }
-  if(request==11){
-   if(result.length==0)return;
-   if(!missingPermissions().isEmpty()){
-    toast("Kamera ve görünür bildirim izinleri gereklidir. Gerekirse telefon ayarlarından açın.");
-    return;
-   }
-   begin();
-  }
+  if(request==11){for(int g:result)if(g!=PackageManager.PERMISSION_GRANTED){toast("Kamera ve görünür bildirim izni gereklidir.");return;}if(result.length>0)begin();}
  }
  private void begin(){
   CrashDiagnostics.stage("Kamera başlatma isteği");
@@ -298,16 +200,8 @@ public class MainActivity extends Activity {
   toggle.setText(remaining>0?"İptal ("+remaining+" sn)":running?"İzlemeyi durdur":"İzlemeyi başlat");toggle.setEnabled(!deleting);
   status.setText("Ön kamera • "+MotionService.status);
  }
- @Override protected void onResume(){super.onResume();uiVisible=false;updateArchiveVisibility();refresh();handler.removeCallbacks(poll);handler.post(poll);}
+ @Override protected void onResume(){super.onResume();uiVisible=false;refresh();handler.removeCallbacks(poll);handler.post(poll);}
  @Override protected void onPause(){cancelArchiveHold();uiVisible=false;handler.removeCallbacks(poll);super.onPause();}
- @Override protected void onStop(){
-  archiveUnlocked=false;updateArchiveVisibility();
-  if(ArchiveGuard.enabled(this)){
-   if(protectedDialog!=null)protectedDialog.dismiss();
-   if(records!=null)records.removeAllViews();listKey="";listGeneration++;
-  }
-  super.onStop();
- }
  private static final class Clip{
   final Uri uri;final String name;
   Clip(Uri u,String n){uri=u;name=n;}
@@ -330,7 +224,7 @@ public class MainActivity extends Activity {
   return clips;
  }
  private void refresh(){
-  if(closed||!archiveAllowed())return;
+  if(closed)return;
   if(loadingList){refreshPending=true;return;}
   loadingList=true;
   listWorker.execute(()->{
@@ -339,7 +233,7 @@ public class MainActivity extends Activity {
    final ArrayList<Clip> clips=result;
    handler.post(()->{
     loadingList=false;
-    if(closed||isFinishing()||isDestroyed()||!archiveAllowed())return;
+    if(closed||isFinishing()||isDestroyed())return;
     if(clips!=null)renderClips(clips);else toast("Kayıtlar okunamadı.");
     if(refreshPending){refreshPending=false;refresh();}
    });
@@ -367,7 +261,6 @@ public class MainActivity extends Activity {
    durationParams.leftMargin=dp(6);row.addView(duration,durationParams);
    loadMediaInfo(clip,thumb,duration,generation);
    row.setOnClickListener(v->{
-    if(!archiveAllowed())return;
     if(MotionService.running){toast("Video oynatmadan önce kamera izlemeyi durdurun.");return;}
     startActivity(new Intent(this,PlayerActivity.class).setData(clip.uri).putExtra("title",title));
    });
@@ -410,27 +303,24 @@ public class MainActivity extends Activity {
   });
  }
  @Override protected void onDestroy(){
-  closed=true;if(archiveAuth!=null)archiveAuth.cancel();handler.removeCallbacksAndMessages(null);listWorker.shutdownNow();durationWorker.shutdownNow();thumbnails.evictAll();super.onDestroy();
+  closed=true;handler.removeCallbacksAndMessages(null);listWorker.shutdownNow();durationWorker.shutdownNow();thumbnails.evictAll();super.onDestroy();
  }
  private void menu(Clip clip){
-  if(!archiveAllowed())return;
   LinearLayout row=new LinearLayout(this);row.setPadding(dp(16),dp(16),dp(16),dp(16));row.setGravity(Gravity.CENTER);
   Button share=button("Paylaş",BLUE),delete=button("Sil",RED);
   LinearLayout.LayoutParams a=new LinearLayout.LayoutParams(0,dp(48),1);a.rightMargin=dp(8);row.addView(share,a);
   row.addView(delete,new LinearLayout.LayoutParams(0,dp(48),1));
-  AlertDialog dialog=new AlertDialog.Builder(this).setView(row).create();protectedDialog=dialog;
+  AlertDialog dialog=new AlertDialog.Builder(this).setView(row).create();
   share.setOnClickListener(v->{dialog.dismiss();shareOptions(clip);});delete.setOnClickListener(v->{dialog.dismiss();confirmDelete(clip);});dialog.show();
  }
  private void shareOptions(Clip clip){
-  if(!archiveAllowed())return;
-  protectedDialog=new AlertDialog.Builder(this).setTitle("Paylaş").setItems(new String[]{"Diğer uygulamalar","Kaydet"},(d,which)->{
+  new AlertDialog.Builder(this).setTitle("Paylaş").setItems(new String[]{"Diğer uygulamalar","Kaydet"},(d,which)->{
    if(which==0){Intent i=new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM,clip.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);i.setClipData(ClipData.newUri(getContentResolver(),clip.name,clip.uri));startActivity(Intent.createChooser(i,"Paylaş"));}
    else {exportUri=clip.uri;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(Intent.EXTRA_TITLE,clip.name);startActivityForResult(i,21);}
   }).show();
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
-  if(request==24){String report=reportExport;reportExport=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&report!=null){Uri dest=data.getData();new Thread(()->{try(OutputStream out=getContentResolver().openOutputStream(dest,"w")){if(out==null)throw new IOException();out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));runOnUiThread(()->toast("CSV raporu kaydedildi."));}catch(Exception ex){runOnUiThread(()->toast("Rapor kaydedilemedi."));}}).start();}return;}
 
   if(request==21&&result==RESULT_OK&&data!=null&&data.getData()!=null&&exportUri!=null){
    Uri src=exportUri,dst=data.getData();exportUri=null;
@@ -443,26 +333,23 @@ public class MainActivity extends Activity {
   }
  }
  private void confirmDelete(Clip c){
-  if(!archiveAllowed())return;
-  protectedDialog=new AlertDialog.Builder(this).setTitle("Kaydı sil?").setMessage(c.name).setNegativeButton("Vazgeç",null).setPositiveButton("Devam",(d,w)->
-   protectedDialog=new AlertDialog.Builder(this).setTitle("Kesin olarak sil?").setMessage("Dosya telefon hafızasından da silinecek.").setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(dd,ww)->{
-    if(!archiveAllowed())return;
+  new AlertDialog.Builder(this).setTitle("Kaydı sil?").setMessage(c.name).setNegativeButton("Vazgeç",null).setPositiveButton("Devam",(d,w)->
+   new AlertDialog.Builder(this).setTitle("Kesin olarak sil?").setMessage("Dosya telefon hafızasından da silinecek.").setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(dd,ww)->{
     try{int count=getContentResolver().delete(c.uri,null,null);if(count>0){durations.remove(c.uri);thumbnails.remove(c.uri);MotionService.revision++;refresh();toast("Kayıt silindi.");}else toast("Dosya bulunamadı.");}
     catch(Exception e){toast("Dosya silinemedi.");}
    }).show()).show();
  }
  private void confirmDeleteAll(){
-  if(!archiveAllowed()){requireArchive(this::confirmDeleteAll);return;}
   if(MotionService.running||deleting){toast("Önce izlemeyi durdurun.");return;}
   final ArrayList<Clip> clips;
   try{clips=readClips();}catch(Exception e){toast("Kayıtlar okunamadı.");return;}
   if(clips.isEmpty()){toast("Silinecek kayıt yok.");return;}
-  protectedDialog=new AlertDialog.Builder(this).setTitle("Tüm kayıtları sil?")
+  new AlertDialog.Builder(this).setTitle("Tüm kayıtları sil?")
     .setMessage(clips.size()+" video telefon hafızasından silinecek.").setNegativeButton("Vazgeç",null)
-    .setPositiveButton("Devam",(d,w)->protectedDialog=new AlertDialog.Builder(this).setTitle("Kesin olarak sil?")
+    .setPositiveButton("Devam",(d,w)->new AlertDialog.Builder(this).setTitle("Kesin olarak sil?")
       .setMessage("Bu işlem geri alınamaz. "+clips.size()+" kayıt silinsin mi?").setNegativeButton("Vazgeç",null)
       .setPositiveButton("Tümünü sil",(dd,ww)->{
-       if(!archiveAllowed()||MotionService.running||deleting){toast("Önce izlemeyi durdurun ve arşivin kilidini açın.");return;}
+       if(MotionService.running||deleting){toast("Önce izlemeyi durdurun.");return;}
        deleting=true;updateStatus();
        new Thread(()->{
         int count=0,failed=0;
