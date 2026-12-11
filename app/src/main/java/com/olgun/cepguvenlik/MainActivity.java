@@ -123,7 +123,19 @@ public class MainActivity extends Activity {
   screen.addView(signature,new LinearLayout.LayoutParams(-1,dp(24)));
   setContentView(screen);screen.requestApplyInsets();
   MotionService.channel(this);
-  handler.post(this::showPreviousCrash);
+  handler.post(()->{
+   if(closed||isFinishing()||isDestroyed())return;
+   android.content.SharedPreferences setup=getSharedPreferences("initial_permissions",MODE_PRIVATE);
+   if(!setup.getBoolean("requested",false)){
+    setup.edit().putBoolean("requested",true).apply();
+    ArrayList<String> required=missingPermissions();
+    if(!required.isEmpty()){
+     requestPermissions(required.toArray(new String[0]),12);
+     return;
+    }
+   }
+   showPreviousCrash();
+  });
  }
  private void showPreviousCrash(){
   if(Build.VERSION.SDK_INT<30||closed||isFinishing())return;
@@ -177,16 +189,33 @@ public class MainActivity extends Activity {
    .setMessage("5 saniyelik geri sayımdan sonra ön kamera hareketi analiz eder ve hareket olduğunda sessiz MP4 kaydeder. Pil tasarrufu için ekran kapanınca kamera tamamen kapanır; ekran açılınca görünür izleme oturumu devam eder. Ekran kapalıyken kayıt alınmaz. Yalnızca izinli alanlarda kullanın.")
    .setNegativeButton("İptal",null).setPositiveButton("Başlat",(d,w)->permissions()).show();
  }
- private void permissions(){
+ private ArrayList<String> missingPermissions(){
   ArrayList<String> required=new ArrayList<>();
   if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)required.add(Manifest.permission.CAMERA);
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)required.add(Manifest.permission.POST_NOTIFICATIONS);
+  return required;
+ }
+ private void permissions(){
+  ArrayList<String> required=missingPermissions();
   if(!required.isEmpty()){requestPermissions(required.toArray(new String[0]),11);return;}
   begin();
  }
  @Override public void onRequestPermissionsResult(int request,String[] p,int[] result){
   super.onRequestPermissionsResult(request,p,result);
-  if(request==11){for(int g:result)if(g!=PackageManager.PERMISSION_GRANTED){toast("Kamera ve görünür bildirim izni gereklidir.");return;}if(result.length>0)begin();}
+  if(request==12){
+   // Setup grants permissions only; never starts camera or monitoring.
+   if(!missingPermissions().isEmpty())toast("İzleme için kamera ve bildirim izinleri gereklidir. Daha sonra Ayarlar'dan verebilirsiniz.");
+   handler.post(this::showPreviousCrash);
+   return;
+  }
+  if(request==11){
+   if(result.length==0)return;
+   if(!missingPermissions().isEmpty()){
+    toast("Kamera ve görünür bildirim izinleri gereklidir. Gerekirse telefon ayarlarından açın.");
+    return;
+   }
+   begin();
+  }
  }
  private void begin(){
   CrashDiagnostics.stage("Kamera başlatma isteği");
