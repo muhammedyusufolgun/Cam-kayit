@@ -29,7 +29,7 @@ public final class CrashDiagnostics extends Application {
      error.printStackTrace(writer);writer.flush();
      String trace=buffer.toString();
      if(trace.length()>24000)trace=trace.substring(0,24000);
-     String version="3.2";
+     String version="3.3";
      String report="Cep Guvenlik • Java çökmesi\nSürüm: "+version+
        "\nTarih: "+new java.util.Date()+"\nAndroid API: "+Build.VERSION.SDK_INT+
        "\nCihaz: "+Build.MANUFACTURER+" "+Build.MODEL+

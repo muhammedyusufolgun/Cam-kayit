@@ -4,6 +4,10 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
+import android.hardware.Sensor;
+import android.hardware.SensorManager;
+import android.hardware.TriggerEvent;
+import android.hardware.TriggerEventListener;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
@@ -34,6 +38,33 @@ public class MotionService extends LifecycleService {
  private ProcessCameraProvider provider;
  private boolean screenPaused=false, releasingForStandby=false, cameraOpening=false, receiverRegistered=false;
  private boolean journalActive=false;
+ private SensorManager sensorManager;
+ private Sensor standbySensor;
+ private boolean sensorArmed=false;
+ private final TriggerEventListener standbyTrigger=new TriggerEventListener(){
+  @Override public void onTrigger(TriggerEvent event){
+   main.post(()->{
+    if(!sensorArmed)return;
+    sensorArmed=false;
+    if(!running||stopping||destroyed||!screenPaused||!visibleNotification(MotionService.this))return;
+    journal("Beklemede fiziksel hareket algılandı","Önemli hareket sensörü • kamera kapalı");
+    report("Pil tasarrufu • Hareket olayı kaydedildi, kamera kapalı");
+   });
+  }
+ };
+ private boolean armStandbySensor(){
+  if(sensorArmed)return true;
+  try{
+   sensorManager=getSystemService(SensorManager.class);
+   standbySensor=sensorManager==null?null:sensorManager.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION,true);
+   sensorArmed=standbySensor!=null&&sensorManager.requestTriggerSensor(standbyTrigger,standbySensor);
+  }catch(RuntimeException ex){sensorArmed=false;Log.w("CepGuvenlik","Low power sensor unavailable",ex);}
+  return sensorArmed;
+ }
+ private void disarmStandbySensor(){
+  if(sensorArmed&&sensorManager!=null&&standbySensor!=null)try{sensorManager.cancelTriggerSensor(standbyTrigger,standbySensor);}catch(RuntimeException ignored){}
+  sensorArmed=false;
+ }
  private long screenOnSince=-1;
  private void journal(String event,String detail){if(journalActive)SecurityJournal.add(this,event,detail);}
  private void closeScreenInterval(){
@@ -119,7 +150,7 @@ public class MotionService extends LifecycleService {
  private void enterStandby(){
   if(!running||stopping||destroyed)return;
   screenPaused=true;main.removeCallbacks(countdown);countdownSeconds=0;
-  report("Pil tasarrufu • Ekran kapalı, kamera kapalı");
+  report(armStandbySensor()?"Pil tasarrufu • Hareket sensörü açık, kamera kapalı":"Pil tasarrufu • Kamera kapalı, sensör kullanılamıyor");
   releasingForStandby=true;
   for(Feed f:feeds)f.end();
   completeStandbyIfReady();
@@ -135,12 +166,14 @@ public class MotionService extends LifecycleService {
  private void leaveStandby(){
   if(!running||stopping||destroyed||!screenPaused)return;
   if(!interactive())return;
+  disarmStandbySensor();
   screenPaused=false;
   if(releasingForStandby){report("Ön kamera yeniden hazırlanıyor");return;}
   if(SystemClock.elapsedRealtime()<countdownDeadline)main.post(countdown);
   else openCamera();
  }
  private void unregisterScreenEvents(){
+  disarmStandbySensor();
   if(receiverRegistered){receiverRegistered=false;try{unregisterReceiver(screenEvents);}catch(IllegalArgumentException ignored){}}
  }
  private final Runnable guard=new Runnable() {public void run(){
@@ -194,7 +227,7 @@ public class MotionService extends LifecycleService {
   final ImageAnalysis analysis;
   final VideoCapture<Recorder> video;
   final ExecutorService worker=Executors.newSingleThreadExecutor();
-  final MotionDetector detector=new MotionDetector();
+  final MotionDetector detector=new MotionDetector(ArchiveGuard.sensitivity(MotionService.this));
   Recording recording;
   Uri output;
   String clipName;

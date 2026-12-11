@@ -14,6 +14,9 @@ public class MotionPolicyTest {
   eq(0,front.sample(0,4999,true,false));eq(2,front.sample(0,5000,true,false));
   eq(0,front.sample(2,5100,true,true));eq(1,front.sample(2,5300,false,false));
   eq(1,back.sample(2,5300,false,false));
+  int[] subtle=new int[768];Arrays.fill(subtle,0,45,20);
+  MotionDetector low=new MotionDetector(0),high=new MotionDetector(2);
+  low.baseline(a);high.baseline(a);eq(0,low.update(subtle));eq(1,high.update(subtle));
   System.out.println("Motion policy tests passed");
  }
 }

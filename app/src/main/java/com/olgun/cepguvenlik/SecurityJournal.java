@@ -37,6 +37,18 @@ public final class SecurityJournal {
   }
   return result;
  }
+ private static String csvCell(String s){
+  if(s.startsWith("=")||s.startsWith("+")||s.startsWith("-")||s.startsWith("@"))s="'"+s;
+  return "\""+s.replace("\"","\"\"")+"\"";
+ }
+ public static synchronized String csv(Context c){
+  JSONArray rows=read(c);StringBuilder out=new StringBuilder("\uFEFF\"Tarih Saat\";\"Olay\";\"Açıklama\"\r\n");
+  SimpleDateFormat fmt=new SimpleDateFormat("dd.MM.yyyy HH:mm:ss",Locale.getDefault());
+  for(int i=0;i<rows.length();i++){
+   JSONObject row=rows.optJSONObject(i);if(row==null)continue;
+   out.append(csvCell(fmt.format(new Date(row.optLong("time"))))).append(';').append(csvCell(row.optString("type"))).append(';').append(csvCell(row.optString("detail"))).append("\r\n");
+  }return out.toString();
+ }
  public static synchronized void clear(Context c){prefs(c).edit().remove("events").apply();}
  public static String duration(long ms){long n=Math.max(0,ms)/1000;return String.format(Locale.ROOT,"%02d:%02d:%02d",n/3600,(n/60)%60,n%60);}
 }
